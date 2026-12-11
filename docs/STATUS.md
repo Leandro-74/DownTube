@@ -51,6 +51,4 @@ in GitHub Actions on tags; no Arch build has been recorded.
   `releases/latest`, so Arch builds are not reproducible yet.
 - The local PyInstaller spec is git-ignored and can drift from the CI build
   command (see `PITFALLS.md`).
-- `src/downtube/EXEMPLO/` is untracked and belongs to another project; it
-  needs an explicit decision (move out or ignore), recorded here when made.
 - Windows payload strategy for a future Rust build is undecided (issue #2).

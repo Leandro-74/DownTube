@@ -70,9 +70,12 @@ when calling the external binary; a Rust wrapper calling the same binary
 keeps the same cost. Resolving it needs a different yt-dlp invocation
 strategy, not a language change.
 
-## Untracked leftovers in `src/downtube/`
+## Reference folder removed from the working tree
 
-`src/downtube/EXEMPLO/` is an unrelated Bluetooth TUI from another project,
-not DownTube code. It is untracked and never imported, but it pollutes
-`git status`. It must be moved out of the repository or explicitly ignored by
-decision, not committed as part of DownTube.
+`src/downtube/EXEMPLO/` held an unrelated Bluetooth TUI from another
+project. It was kept only as visual reference for adapting the menu box into
+a fuller TUI one day; it was never DownTube code and never imported.
+Decision on 2026-12-11: the maintainer asked for it to be deleted locally
+and not uploaded to GitHub. Deleting an untracked folder produces no git
+change, so this entry is the record. Any future TUI work is tracked as its
+own issue; do not commit reference material from other projects.
