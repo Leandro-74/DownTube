@@ -1,33 +1,39 @@
-<div align="center">
+<h1 align="center">DownTube</h1>
 
-# 📥 DownTube
+<p align="center">
+  A simple, fast command-line tool to download music, videos, and playlists from YouTube, for Windows and Arch Linux.
+</p>
 
-**Um CLI simples e rápido pra baixar vídeos, músicas e playlists do YouTube**
+<p align="center">
+  <a href="https://github.com/Leandro-74/DownTube">English</a> | <a href="README.pt-BR.md">Português</a>
+</p>
 
-Construído em cima do [yt-dlp](https://github.com/yt-dlp/yt-dlp), com suporte automático a PO Token pra garantir resoluções em alta qualidade (720p, 1080p+).
+## About
 
-[![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat&logo=arch-linux&logoColor=white)](#-instalação-arch-linux)
-[![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat&logo=windows&logoColor=white)](#-instalação-windows)
-[![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=flat&logo=python&logoColor=white)](#)
+DownTube is an interactive terminal menu built on top of the official `yt-dlp` binary. It downloads the binary on the first run and keeps it updated daily, so a new DownTube release is never required to fix extractors. A local PO Token provider runs in the background and unlocks resolutions above 360p, up to 1080p and higher.
 
-</div>
+## Features
 
----
+- Download music as MP3 at 192 kbps.
+- Download videos at a chosen resolution, from 144p up to 1080p and higher.
+- Download entire playlists organized into numbered folders.
+- Resolve the YouTube PO Token requirement automatically with a local background server.
+- Keep `yt-dlp` updated automatically, once per day.
+- Detect the user's music and video folders automatically, in English or Brazilian Portuguese.
 
-## ✨ Funcionalidades
+## Requirements
 
-- 🎵 **Baixar música** — extrai o áudio direto em MP3 (192kbps)
-- 🎬 **Baixar vídeo** — escolha a resolução, de 144p até 1080p+
-- 📃 **Baixar playlist inteira** — organiza automaticamente em pastas numeradas
-- 🔓 **PO Token integrado** — resolve o bloqueio do YouTube que limita downloads a 360p sem token, usando o [bgutil-pot](https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs) rodando localmente em background
-- 🔄 **yt-dlp sempre atualizado** — o binário oficial é baixado na primeira execução e se atualiza sozinho (1x/dia), sem precisar esperar uma nova versão do DownTube
-- 🗂️ Detecta automaticamente as pastas de Música/Vídeos do seu usuário (PT-BR ou EN-US)
+- Windows: no installation is required. The first run needs an internet connection.
+- Arch Linux: `git` and the usual build tools to run `makepkg`. The package installs `ffmpeg`, `deno`, and the PO Token provider; `yt-dlp` is downloaded on the first run.
+- Development: Python 3.12 or higher. There are no Python dependencies. The first run needs an internet connection to download `yt-dlp`.
 
----
+### Note for Windows
 
-## 🐧 Instalação (Arch Linux)
+The executable is not commercially code-signed, so Windows SmartScreen may show an "unknown publisher" warning on the first run. This is expected for an unsigned binary. To continue, click **More information** and then **Run anyway**.
 
-Via `makepkg`, clonando o `PKGBUILD` deste repositório:
+## Installation
+
+On Arch Linux, clone the repository and build the package:
 
 ```bash
 git clone https://github.com/Leandro-74/DownTube.git
@@ -35,76 +41,69 @@ cd DownTube
 makepkg -si
 ```
 
-Isso instala automaticamente as dependências necessárias (`python`, `ffmpeg`, `deno`) e o binário do PO Token provider. O `yt-dlp` é baixado sozinho na primeira execução. Depois disso, rode de qualquer lugar do sistema:
+On Windows:
+
+1. Download the latest `downtube.exe` from the [Releases](https://github.com/Leandro-74/DownTube/releases) page.
+2. Run the executable. The first run downloads `yt-dlp` and needs an internet connection.
+3. The executable already bundles `ffmpeg`, `bgutil-pot`, and the PO Token plugin. Nothing else is required.
+
+## Usage
+
+On Arch Linux, run:
 
 ```bash
 downtube
 ```
 
-### Dependências instaladas automaticamente
+On Windows, run `downtube.exe`. In development, run `python3 main.py` from the `src/downtube/` folder. A numbered menu opens with four options: music, playlist, video, and exit. Paste a link to start a download.
 
-| Pacote | Pra quê serve |
-|---|---|
-| `yt-dlp` *(automático)* | Motor de download/extração — baixado na primeira execução e mantido atualizado |
-| `ffmpeg` | Conversão de áudio/mux de vídeo |
-| `deno` | Resolve os desafios de JavaScript do YouTube |
-| `bgutil-pot` *(embutido)* | Gera o PO Token pra liberar resoluções altas |
+### First run
 
----
+1. DownTube downloads the official `yt-dlp` binary (about 22.5 MB) into its cache folder.
+2. It starts the local PO Token server in the background. No action is required.
+3. From then on, `yt-dlp` checks for updates once a day, automatically.
 
-## 🪟 Instalação (Windows)
+Settings are not stored in a configuration file. Downloads go to your music and video folders, or to the folders named by the `DOWNTUBE_MUSIC_DIR` and `DOWNTUBE_VIDEO_DIR` environment variables. The cache folder is `~/.downtube/` on Windows and `$XDG_CACHE_HOME/downtube/` (or `~/.cache/downtube/`) on Linux.
 
-1. Vá até a aba [**Releases**](../../releases) deste repositório
-2. Baixe o `downtube.exe` mais recente
-3. Execute — na primeira vez, o Windows Defender/SmartScreen pode avisar que é "aplicativo desconhecido". Clique em **Mais informações → Executar assim mesmo** (é normal para executáveis sem certificado de assinatura pago)
+### Options
 
-O `.exe` já vem com tudo embutido (`ffmpeg`, `bgutil-pot`, plugin de PO Token) — não precisa instalar nada além dele. Na primeira execução ele baixa o `yt-dlp` mais recente (precisa de internet) e depois o mantém atualizado sozinho.
+DownTube has no command-line flags. The menu options are:
 
----
+- **1 — Music**: download the audio of a link as MP3.
+- **2 — Playlist**: download every item of a playlist into a numbered folder.
+- **3 — Video**: list the available resolutions of a link and download at the chosen one.
+- **0 — Exit**: close the application.
 
-## 🛠️ Rodando a partir do código-fonte (desenvolvimento)
+## Project structure
 
-```bash
-git clone https://github.com/Leandro-74/DownTube.git
-cd DownTube/src/downtube
-python3 main.py
+```
+DownTube/
+├── downtube                 # Arch Linux launcher script
+├── PKGBUILD                 # Arch package definition
+├── src/downtube/
+│   ├── main.py              # entry point
+│   ├── cli.py               # main loop and download actions
+│   ├── menu.py              # terminal menu rendering
+│   ├── console.py           # Windows console window adjustment
+│   ├── config.py            # binary discovery, updates, yt-dlp arguments
+│   └── yt-dlp-plugins/      # vendored PO Token plugin for yt-dlp
+└── docs/                    # architecture, status, and pitfalls
 ```
 
-Não há dependências Python — o app usa apenas a biblioteca padrão e chama o binário oficial do `yt-dlp` (baixado automaticamente na primeira execução).
+## How it works
 
-Pra ter resoluções acima de 360p em modo dev, você também precisa do binário `bgutil-pot` e da pasta `yt-dlp-plugins/` na mesma pasta do `config.py` — veja a seção de PO Token abaixo.
+The wrapper only builds `yt-dlp` arguments and runs the binary, inheriting the terminal so download progress is shown live. For videos, it first asks `yt-dlp` for metadata (`-J`) to list the available heights. YouTube requires a PO Token for resolutions above 360p; DownTube starts the Rust `bgutil-pot` server locally on port 4416 and passes the vendored Python plugin to `yt-dlp` with `--plugin-dirs`. `yt-dlp` also uses `deno` to solve YouTube JavaScript challenges and `ffmpeg` to mux or extract audio. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
-### Sobre o PO Token
+## Troubleshooting
 
-Desde 2024/2025 o YouTube passou a exigir um **PO Token** pra liberar formatos de vídeo acima de 360p. O DownTube resolve isso automaticamente subindo um servidor local ([bgutil-pot](https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs)) em background — você não precisa fazer nada manualmente, contanto que o binário e o plugin estejam nos lugares certos (o instalador via `makepkg`/`.exe` já cuida disso sozinho).
+- **Downloads are capped at 360p**: the PO Token server is not running or the plugin was not loaded. Check that `bgutil-pot` is present next to the application, then run `yt-dlp -v` on a link and search the output for `pot` to see which provider was selected.
+- **Windows blocks the executable**: the binary is unsigned. Click **More information** and then **Run anyway**.
+- **A download fails with HTTP 403**: update the application. Older builds pointed `--plugin-dirs` at the wrong folder and the PO Token never loaded.
 
----
+## Contributing
 
-## 📦 Compilando você mesmo
+Found a bug or have an idea? Open an [issue](https://github.com/Leandro-74/DownTube/issues) or send a pull request. Resolution and PO Token problems are the most sensitive area; please include the verbose `yt-dlp` output described in Troubleshooting.
 
-- **Arch/AUR:** o `PKGBUILD` na raiz do repositório já faz tudo — veja a seção [Instalação (Arch Linux)](#-instalação-arch-linux).
-- **Windows:** o build é automatizado via GitHub Actions (`.github/workflows/build-windows.yml`) — toda tag `v*` gera um `.exe` novo automaticamente, anexado à Release correspondente.
+## License
 
----
-
-## 🤝 Contribuindo
-
-Issues e PRs são bem-vindos! Se encontrar algum bug (especialmente relacionado a resoluções/PO Token, que é a parte mais sensível do projeto), abra uma issue com o output do comando em modo verbose:
-
-```bash
-yt-dlp -v "URL_DO_VIDEO" 2>&1 | grep -i "pot"
-```
-
----
-
-## 📄 Licença
-
-Este projeto está sob a licença MIT — veja o arquivo [LICENSE](LICENSE) para mais detalhes.
-
----
-
-<div align="center">
-
-Feito por [Leandro A. Rodrigues](https://github.com/Leandro-74)
-
-</div>
+This project is licensed under the MIT license. See the [LICENSE](LICENSE) file for details.
