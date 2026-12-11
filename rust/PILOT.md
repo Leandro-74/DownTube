@@ -1,0 +1,89 @@
+# Rust wrapper pilot (beta branch)
+
+Status: **in progress on `beta` only** (issue #2). Nothing here is on
+`main`, and this branch merges only when the pilot is complete against the
+go/no-go criteria below, verified on both targeted systems.
+
+## Scope
+
+A wrapper-only experiment. The Rust binary mirrors the Python app in
+`src/downtube/` (module split, menu texts, cache locations, destination
+folders, and yt-dlp argument sets) while `yt-dlp`, `ffmpeg`, `ffprobe`,
+`deno`, and `bgutil-pot` stay external processes. The vendored Python PO
+Token plugin is untouched: it runs inside yt-dlp and is loaded via
+`--plugin-dirs`, with the same parent-directory behavior as Python.
+
+Dependencies are deliberately minimal and blocking: `serde`, `serde_json`,
+`ureq`, and `libc` on Unix (for `SIGTERM` to the bgutil server).
+
+## Deliberate deviations from the Python version
+
+These come from the startup quick-wins list (issue #3) and are intentional:
+
+- **Lazy initialization.** Nothing runs at startup. yt-dlp download/update
+  and the bgutil-pot server start on the first download-related action, so
+  the menu opens immediately. The cost is deferred, not removed: the first
+  action pays for the bgutil readiness poll and possibly the daily
+  `yt-dlp -U` check (same as Python today, just later).
+- **bgutil readiness is polled** on `http://127.0.0.1:4416/ping` (5 s bound)
+  instead of a fixed 0.5 s sleep, and an already-responding server is
+  reused instead of spawning a second copy.
+- **The update stamp is only touched after a successful `-U` run**, so a
+  failed update retries on the next run instead of waiting a day.
+- **Screen clearing uses ANSI** (`ESC[2J ESC[H`) instead of spawning a
+  shell process per redraw.
+- **EOF at any prompt exits cleanly**, and a failed metadata spawn is
+  reported as "could not obtain video information" instead of raising.
+- **Server shutdown uses a Drop guard**: SIGTERM (Unix) or kill (Windows),
+  3 s grace, then hard kill — mirroring the Python `atexit` cleanup.
+
+Known gaps (phase 3): the Windows console resize/centering from
+`console.py` is skipped, and the menu box has no terminal-size centering
+padding. Both are cosmetic.
+
+## Build
+
+This development machine has no MSVC linker, so local builds use the
+installed GNU toolchain (with MinGW `gcc`):
+
+```powershell
+cargo +stable-x86_64-pc-windows-gnu test --manifest-path rust\Cargo.toml
+cargo +stable-x86_64-pc-windows-gnu build --release --manifest-path rust\Cargo.toml
+```
+
+On Arch Linux a plain `cargo build --release` applies. A future release
+build on GitHub Actions would use the MSVC target; none is wired up yet.
+
+## Results (Windows, 2026-12-11)
+
+Measured on this machine; Arch Linux remains unverified.
+
+| Check | Result |
+|---|---|
+| Unit tests (`cargo test`) | 7 passed (argument parity, height parsing, localized folders, menu rendering) |
+| `cargo clippy --all-targets` | clean |
+| Release binary size | 2.23 MiB, stripped + LTO (vs. 139.2 MiB PyInstaller `.exe`) |
+| Startup to menu and exit (stdin `0`, 5 runs, median) | Rust **0.009 s**; Python source **0.651 s**; PyInstaller `.exe` **6.265 s** — note the Rust figure defers yt-dlp/bgutil initialization to the first action |
+| Height listing parity (Big Buck Bunny trailer, CC, 33 s) | Python and Rust both `[144, 360, 720, 1080]`, 2 runs each |
+| Music download parity (same video) | Identical filename and size (795,023 bytes); ffprobe confirms MP3, 33.07 s, both wrappers |
+| Video download via Rust menu (1080p) | `h264 1920x1080` + AAC in MP4, 33.07 s (13.4 MB) |
+| PO Token evidence (`--simulate --verbose`, equivalent args) | `bgutil:http-0.8.1 (external)` available and preferred; selected `137+258` (mp4+m4a) |
+| bgutil orphan check | Port 4416 free after every run (heights, music, video, simulate) |
+
+## Go / no-go criteria (issue #2)
+
+- [x] Cold startup to menu under 100 ms target on Windows (9 ms median to
+      menu + exit via pipe; a TTY session also skips Python's 0.25 s console
+      sleeps entirely because this pilot has no spacer sleeps).
+- [x] Wrapper binary in single-digit MB stripped (2.23 MiB).
+- [x] Same-video download unchanged vs. Python (identical MP3 name/size;
+      Rust 1080p MP4 verified by ffprobe).
+- [x] PO Token unlocks 1080p on Windows; no orphaned bgutil on exit;
+      `--plugin-dirs` resolution works in the development layout.
+- [ ] Arch Linux verification (build, menu, PO Token 1080p) — pending a
+      Linux machine or CI job.
+- [ ] Windows payload strategy decided (embed helpers vs. download on
+      first run) and release build wired (MSVC in CI).
+
+Until the remaining criteria pass, this pilot stays on `beta` and does not
+merge.
