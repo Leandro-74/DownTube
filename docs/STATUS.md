@@ -13,14 +13,16 @@ Last updated: 2026-12-11
   `PITFALLS.md`), an English `README.md` with a `README.pt-BR.md`
   counterpart, an English `CHANGELOG.md`, `.gitattributes`, and
   `.env.example`. Runtime code was not changed by the adoption.
-- Two follow-up decisions are open: startup quick wins (#3) and the Rust
-  wrapper pilot (#2). Neither is implemented yet.
+- The Rust wrapper pilot (issue #2) will be developed only on the `beta`
+  branch, created from `main` after the adoption push. It merges into
+  `main` only when complete against the criteria in issue #2. Startup quick
+  wins in Python are tracked separately as issue #3.
 
 ## Verification
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
-| Windows (session host) | `b3c1e55` (runtime code unchanged by the adoption) | `python --version` (3.11.9); `python -m py_compile` on the five wrapper modules; `git diff --check` | Pass |
+| Windows (session host) | `da4e4f5` (runtime code unchanged by the adoption) | `python --version` (3.11.9); `python -m py_compile` on the five wrapper modules; `git diff --check`; `git check-ignore` probe for the root clone rule vs. the vendored plugin path | Pass |
 | Arch Linux | — | — | Unverified: no record exists yet |
 
 There is no automated test suite. The closest verification is byte-compiling
@@ -29,14 +31,15 @@ in GitHub Actions on tags; no Arch build has been recorded.
 
 ## Work in progress
 
-- Issue #1: documentation and repository structure adoption (this change).
+- None on `main`. The Rust pilot (issue #2) is scheduled for the `beta`
+  branch once it is created from the pushed `main`.
 
 ## Next steps
 
 - Issue #3 (pending decision): remove fixed startup sleeps and blocking
   import-time initialization in Python.
 - Issue #2 (pending decision): pilot a Rust wrapper that keeps yt-dlp
-  external, with measured go/no-go criteria.
+  external, on the `beta` branch only, with measured go/no-go criteria.
 - Record an Arch Linux verification after the next packaged build.
 
 ## Blockers and gaps
