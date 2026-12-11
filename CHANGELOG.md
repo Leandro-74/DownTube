@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Standard project structure: project `AGENTS.md`, `docs/` (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`, `PITFALLS.md`), an English `README.md` with a Brazilian Portuguese counterpart, `.gitattributes`, and `.env.example`.
+- Rust wrapper pilot in `rust/`, merged after passing the Windows parity battery (identical yt-dlp arguments, downloads, and PO Token behavior) and a manual maintainer test. Python remains the shipping release path until the distribution switch.
 
 ## [1.1.1] - 2026-10-28
 
