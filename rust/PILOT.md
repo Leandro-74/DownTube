@@ -71,6 +71,29 @@ Measured on this machine; Arch Linux remains unverified.
 | PO Token evidence (`--simulate --verbose`, equivalent args) | `bgutil:http-0.8.1 (external)` available and preferred; selected `137+258` (mp4+m4a) |
 | bgutil orphan check | Port 4416 free after every run (heights, music, video, simulate) |
 
+## TUI prototype (issue #5, initial structure on `beta`)
+
+An initial full-screen TUI (`rust/src/tui.rs`, ratatui + crossterm) sits on
+top of the same backend (`fetch_heights` / `run_download` in `cli.rs`):
+
+- Screens: main menu, link input (typing and paste), resolution list,
+  message, and post-download final menu. Arrow keys or `k`/`j` navigate,
+  Enter confirms, Esc goes back, Ctrl+C exits from anywhere.
+- Downloads and height fetching suspend the TUI (leave alternate screen),
+  run yt-dlp with the inherited terminal so progress stays visible, then
+  resume with a fresh terminal. A panic hook restores the terminal.
+- Fallback: without a TTY on stdin/stdout, with `--box`, with
+  `DOWNTUBE_UI=box`, or if TUI initialization fails, the numbered-box menu
+  runs instead.
+- The state machine is unit-tested without a terminal (16 tests suite-wide
+  passing, including TUI transitions); interactive behavior awaits the
+  maintainer's manual test on Windows.
+
+Known initial gaps, to be addressed after the manual test: no loading
+indicator while heights are fetched (the screen suspends immediately), no
+mouse support, and yt-dlp progress is shown on the normal screen during
+suspension rather than inside the TUI.
+
 ## Go / no-go criteria (issue #2)
 
 - [x] Cold startup to menu under 100 ms target on Windows (9 ms median to

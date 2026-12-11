@@ -34,8 +34,9 @@ No Rust release build or Arch build has been recorded yet.
 
 ## Work in progress
 
-- None on `main`. The TUI prototype (issue #5) will be developed on the
-  recreated `beta` branch.
+- None on `main`. On `beta`, the initial TUI structure (issue #5) is
+  committed and awaiting manual testing by the maintainer; corrections
+  follow the test verdict.
 
 ## Next steps
 
