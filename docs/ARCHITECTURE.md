@@ -1,7 +1,11 @@
 # Architecture
 
-This document describes the code as of v1.1.1 (commit `b3c1e55`), before the
-startup optimization (#3) and the Rust wrapper pilot (#2) are implemented.
+This document describes the Python application as of v1.1.1 (commit
+`b3c1e55`), plus the Rust wrapper pilot merged on 2026-12-11 (issue #2). The
+startup optimization in Python (#3) is not yet implemented; the Rust wrapper
+already applies those patterns (see the Rust section below). The Python
+implementation remains the shipping release path until the distribution
+switch (#4) is complete.
 
 ## Summary
 
@@ -17,6 +21,7 @@ so the wrapper never needs a new release to track extractor changes.
 | Development | `python3 main.py` inside `src/downtube/` | Flat modules; the working directory must be the script folder |
 | Arch Linux | `/usr/bin/downtube` launcher → `python3 /usr/lib/downtube/main.py` | Installed by `PKGBUILD`; arguments are forwarded but currently unused |
 | Windows | PyInstaller `downtube.exe` built by `.github/workflows/build-windows.yml` | `--onefile`, bundles `ffmpeg`, `ffprobe`, `deno`, and `bgutil-pot` |
+| Rust pilot (development) | `cargo build --release` in `rust/` → `downtube-rs` | Mirrors the Python behavior; not yet a release path (issue #4) |
 
 There are no CLI arguments or subcommands. Interaction is a numeric menu
 rendered in a Unicode box.
@@ -97,6 +102,20 @@ the plugin. The plugin prefers the HTTP server and falls back to invoking
 - Download subprocesses inherit stdout/stderr; only the metadata (`-J`) and
   update (`-U`) calls capture output.
 
+## Rust wrapper (merged pilot)
+
+`rust/` contains a Rust reimplementation of the wrapper only; yt-dlp and
+the helpers stay external, exactly as in Python. The module split mirrors
+Python (`config.rs`, `menu.rs`, `cli.rs`, `main.rs`) and produces the same
+cache locations, destination folders, menu texts, and yt-dlp argument sets.
+Intentional deviations from Python: lazy initialization instead of
+import-time side effects, bgutil readiness polling on `/ping` instead of a
+fixed sleep, the update stamp touched only after a successful `-U`, ANSI
+screen clearing instead of a shell process per redraw, and a `Drop` guard
+for server shutdown. Measured results and remaining gaps (no console
+resize, no menu centering padding) are recorded in `rust/PILOT.md`. Release
+distribution still uses Python until issue #4.
+
 ## Cross-cutting concerns
 
 - **Platform paths:** binary discovery encodes three layouts (frozen,
@@ -104,10 +123,12 @@ the plugin. The plugin prefers the HTTP server and falls back to invoking
   deliberate workaround and must not be "normalized" without replacing it.
 - **Encoding:** redirected output is forced to UTF-8 in `cli.main()`, but
   configuration messages print earlier, at import time.
-- **Timeouts:** only the self-update call has an explicit timeout (120 s).
-  Metadata listing, downloads, and the first-run binary download have none.
-- **Updates:** the daily `-U` check touches the stamp file even after a
-  failed or timed-out update, deferring the retry to the next day.
+- **Timeouts (Python):** only the self-update call has an explicit timeout
+  (120 s). Metadata listing, downloads, and the first-run binary download
+  have none.
+- **Updates (Python):** the daily `-U` check touches the stamp file even
+  after a failed or timed-out update, deferring the retry to the next day.
+  The Rust wrapper touches the stamp only after success.
 - **Errors:** handling is local and ad hoc (print, pause, retry from the
   menu). There are no custom exceptions, logging, or central retry policy,
   and there is no concurrency beyond the bgutil-pot server process.

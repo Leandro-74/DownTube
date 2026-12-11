@@ -87,6 +87,10 @@ DownTube/
 │   ├── console.py           # ajuste da janela do console no Windows
 │   ├── config.py            # descoberta de binários, atualizações, argumentos do yt-dlp
 │   └── yt-dlp-plugins/      # plugin de PO Token vendorizado do yt-dlp
+├── rust/                    # wrapper Rust (piloto mergeado, issue #2)
+│   ├── Cargo.toml           # definição do crate do piloto
+│   ├── PILOT.md             # escopo do piloto e resultados medidos
+│   └── src/                 # módulos config, menu e cli
 └── docs/                    # arquitetura, status e armadilhas
 ```
 

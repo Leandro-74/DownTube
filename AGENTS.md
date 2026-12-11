@@ -17,6 +17,10 @@ documentation map.
   never committed to the repository (see `.gitignore`).
 - The PO Token plugin in `src/downtube/yt-dlp-plugins/` is vendored Python
   that runs inside yt-dlp, loaded via `--plugin-dirs`.
+- A Rust wrapper lives in `rust/` (issue #2, merged pilot). It mirrors the
+  Python behavior with the same external helpers. Python remains the
+  shipping release path until the distribution switch (issue #4). See
+  `rust/PILOT.md`.
 
 ## Targeted systems
 
@@ -58,12 +62,21 @@ makepkg -si                          # install from the repository root
 downtube                             # installed launcher
 ```
 
+Rust wrapper (all systems; on this Windows machine the GNU toolchain is
+used because no MSVC linker is installed):
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+cargo build --release --manifest-path rust/Cargo.toml
+```
+
 ## Project-specific rules
 
-- The Rust wrapper pilot (issue #2) is developed only on the `beta` branch.
-  Do not start Rust work on `main`. Merge `beta` into `main` only when the
-  pilot is complete (100%) against the go/no-go criteria recorded in
-  issue #2, verified on both targeted systems.
+- The Rust wrapper pilot (issue #2) is merged. The TUI prototype
+  (issue #5) is developed only on the recreated `beta` branch; do not start
+  TUI work on `main`. Merge `beta` into `main` only when the prototype is
+  complete against the criteria in issue #5, including an Arch Linux
+  verification record.
 - Keep the `--plugin-dirs` parent-directory behavior: yt-dlp iterates the
   children of the given path, so the wrapper passes the parent of
   `bgutil-ytdlp-pot-provider`. See `docs/PITFALLS.md`.
