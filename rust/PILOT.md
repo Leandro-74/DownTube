@@ -1,8 +1,9 @@
 # Rust wrapper pilot (beta branch)
 
-Status: **in progress on `beta` only** (issue #2). Nothing here is on
-`main`, and this branch merges only when the pilot is complete against the
-go/no-go criteria below, verified on both targeted systems.
+Status: **pilot complete and merged to `main`** on 2026-12-11 (issue #2),
+after the Windows parity battery below and a manual test by the maintainer.
+Switching the release distribution to this wrapper is tracked separately as
+issue #4; the TUI prototype is issue #5.
 
 ## Scope
 
@@ -80,10 +81,16 @@ Measured on this machine; Arch Linux remains unverified.
       Rust 1080p MP4 verified by ffprobe).
 - [x] PO Token unlocks 1080p on Windows; no orphaned bgutil on exit;
       `--plugin-dirs` resolution works in the development layout.
+- [x] Manual test by the maintainer on Windows (2026-12-11): all menu
+      functions working. This, with the battery above, closed the pilot.
+
+Moved to the distribution issue (#4), which must pass before the Python
+implementation is removed:
+
 - [ ] Arch Linux verification (build, menu, PO Token 1080p) — pending a
       Linux machine or CI job.
 - [ ] Windows payload strategy decided (embed helpers vs. download on
       first run) and release build wired (MSVC in CI).
 
-Until the remaining criteria pass, this pilot stays on `beta` and does not
-merge.
+The Python implementation remains the shipping release path until issue #4
+is complete.
