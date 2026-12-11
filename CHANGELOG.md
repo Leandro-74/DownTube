@@ -1,48 +1,56 @@
 # Changelog
 
-Todas as mudanças relevantes do DownTube. O projeto usa versionamento semântico.
+All notable changes to DownTube are documented in this file. The project uses Semantic Versioning.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Standard project structure: project `AGENTS.md`, `docs/` (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`, `PITFALLS.md`), an English `README.md` with a Brazilian Portuguese counterpart, `.gitattributes`, and `.env.example`.
 
 ## [1.1.1] - 2026-10-28
 
-### Adicionado
+### Added
 
-- Interface em caixas Unicode centralizadas, com o prompt dentro da caixa e avisos de opção inválida que não somem mais ao redesenhar a tela
-- Janela do terminal redimensionada para 78×20 e centralizada na tela (Windows)
+- Centered Unicode box interface, with the prompt inside the box and invalid-option warnings that no longer disappear when the screen redraws.
+- Terminal window resized to 78×20 and centered on screen (Windows).
 
-### Alterado
+### Changed
 
-- CLI reorganizado em `menu.py` (apresentação), `cli.py` (ações e loop principal), `console.py` (janela) e `main.py` (entry point)
-- Saída redirecionada (pipe/arquivo) passa a usar UTF-8, evitando erro com os caracteres da caixa
+- CLI reorganized into `menu.py` (presentation), `cli.py` (actions and main loop), `console.py` (window), and `main.py` (entry point).
+- Redirected output (pipe/file) now uses UTF-8, avoiding errors with the box characters.
 
-### Removido
+### Removed
 
-- `downloaders.py`, substituído por `cli.py`
+- `downloaders.py`, replaced by `cli.py`.
 
 ## [1.1.0] - 2026-10-28
 
-### Adicionado
+### Added
 
-- yt-dlp é baixado na primeira execução e atualizado sozinho uma vez por dia (`-U`), sem depender de uma nova versão do DownTube
-- PKGBUILD para instalar no Arch Linux via `makepkg`, com launcher `downtube` em `/usr/bin`
-- Workflow que compila o `.exe` no Windows e o anexa automaticamente na release
-- README completo, licença MIT e ícone do executável
+- yt-dlp is downloaded on first run and updates itself once a day (`-U`), without depending on a new DownTube release.
+- PKGBUILD to install on Arch Linux via `makepkg`, with a `downtube` launcher in `/usr/bin`.
+- Workflow that builds the `.exe` on Windows and attaches it to the release automatically.
+- Complete README, MIT license, and executable icon.
 
-### Alterado
+### Changed
 
-- O yt-dlp deixa de ser biblioteca embutida e passa a ser o binário oficial (executável de 150,7 MB para 139,5 MB)
-- Projeto sem dependências Python (`requirements.txt` removido)
-- PKGBUILD não depende mais do pacote `yt-dlp`
+- yt-dlp is no longer an embedded library; it is now the official binary (executable from 150.7 MB down to 139.5 MB).
+- Project with no Python dependencies (`requirements.txt` removed).
+- PKGBUILD no longer depends on the `yt-dlp` package.
 
-### Corrigido
+### Fixed
 
-- Erro HTTP 403 em downloads (`--plugin-dirs` apontava para o diretório errado e o PO Token não era carregado)
-- Build do CI quebrando com o gyan.dev fora do ar (mirror alternativo do ffmpeg)
-- Release não publicada por falta de permissão de escrita no token do Actions
+- HTTP 403 error on downloads (`--plugin-dirs` pointed at the wrong directory and the PO Token was not loaded).
+- CI build breaking with gyan.dev down (alternative ffmpeg mirror).
+- Release not published due to a missing write permission on the Actions token.
 
 ## [1.0.0] - 2026-07-05
 
-### Adicionado
+### Added
 
-- Download de músicas em MP3 e de vídeos com escolha de resolução
-- Download de playlists inteiras, organizadas em pastas numeradas
-- PO Token próprio via bgutil-pot, liberando resoluções acima de 360p
+- Music downloads in MP3 and video downloads with a resolution choice.
+- Full playlist downloads, organized into numbered folders.
+- Built-in PO Token via bgutil-pot, unlocking resolutions above 360p.
