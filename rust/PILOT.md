@@ -79,9 +79,12 @@ top of the same backend (`fetch_heights` / `run_download` in `cli.rs`):
 - Screens: main menu, link input (typing and paste), resolution list,
   message, and post-download final menu. Arrow keys or `k`/`j` navigate,
   Enter confirms, Esc goes back, Ctrl+C exits from anywhere.
-- Downloads and height fetching suspend the TUI (leave alternate screen),
-  run yt-dlp with the inherited terminal so progress stays visible, then
-  resume with a fresh terminal. A panic hook restores the terminal.
+- Downloads and height fetching run on a worker thread while the panel
+  stays up: yt-dlp output is piped back line by line and shown only as a
+  spinner / progress bar with a short status (plus the last `ERROR:` line
+  on failure), never as a raw log dump. Ctrl+C during a download kills
+  yt-dlp. Backend console prints are suppressed (`quiet`) while the TUI
+  owns the terminal. A panic hook restores the terminal.
 - Fallback: without a TTY on stdin/stdout, with `--box`, with
   `DOWNTUBE_UI=box`, or if TUI initialization fails, the numbered-box menu
   runs instead.
@@ -89,10 +92,10 @@ top of the same backend (`fetch_heights` / `run_download` in `cli.rs`):
   passing, including TUI transitions); interactive behavior awaits the
   maintainer's manual test on Windows.
 
-Known initial gaps, to be addressed after the manual test: no loading
-indicator while heights are fetched (the screen suspends immediately), no
-mouse support, and yt-dlp progress is shown on the normal screen during
-suspension rather than inside the TUI.
+Known initial gaps: no mouse support. (The loading indicator and
+in-TUI progress gaps from the initial structure were closed by issue
+#6 below; cancelling a height fetch still exits the app via Ctrl+C
+instead of interrupting just the fetch.)
 
 Manual-test fix (2026-12-11): PT-BR AltGr characters (`/`, `?`) were being
 swallowed because AltGr arrives as Ctrl+Alt and the text-input guard
@@ -102,6 +105,21 @@ Ctrl+Alt (AltGr) while still rejecting Ctrl-alone and Alt-alone chords,
 with regression tests. The link screen also gained instructions, a visible
 bordered field with placeholder, horizontal scrolling for long links, and
 the error screen now echoes the failed link.
+
+Layout/progress redesign (2026-12-11, issue #6): the panel no longer
+fills the terminal. It is a compact box centered on screen (64 columns
+wide on large terminals, height sized to the current screen, full-size
+only on small terminals) in brand red `#bf0000` (borders, title,
+selection, link field, spinner, and progress gauge). Downloads and
+height fetching no longer suspend to the normal screen: the worker
+thread above drives a spinner while fetching heights and a status +
+percent gauge (`--progress --newline` parsed from piped yt-dlp output)
+while downloading. The numbered-box fallback keeps inheriting the
+terminal, raw log included. Verified on Arch Linux with a pty-driven
+run (200x50 terminal): panel centered at the expected coordinates with
+the brand RGB sequence, a full lowest-resolution download reaching the
+final menu with no raw yt-dlp lines in the stream, the downloaded file
+probed at 634.6 s (then deleted), and no orphaned bgutil server.
 
 ## Go / no-go criteria (issue #2)
 

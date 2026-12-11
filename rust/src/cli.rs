@@ -6,8 +6,10 @@
 //! from any prompt exits cleanly like the Python top-level handler.
 
 use std::collections::BTreeSet;
-use std::io::{self, Write};
-use std::process::Command;
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Arc};
 
 use serde::Deserialize;
 
@@ -101,7 +103,9 @@ impl App {
             return Ok(());
         }
         if let Err(e) = ensure_ytdlp(&self.cfg) {
-            eprintln!("[erro] Não foi possível baixar o yt-dlp: {e}");
+            if !self.cfg.quiet {
+                eprintln!("[erro] Não foi possível baixar o yt-dlp: {e}");
+            }
             return Err(Outcome::Fatal);
         }
         self._bgutil = start_bgutil(&self.cfg);
@@ -109,10 +113,9 @@ impl App {
         Ok(())
     }
 
-    /// UI-agnostic execution: runs yt-dlp inheriting the terminal and
-    /// reports failures as messages instead of pausing for input. The box
-    /// menu turns the message into print + pause; the TUI shows it on its
-    /// own screen (with the terminal suspended while yt-dlp runs).
+    /// Box-menu execution: runs yt-dlp inheriting the terminal (raw log
+    /// visible) and reports failures as messages instead of pausing for
+    /// input. The TUI uses `run_download_streaming` instead.
     pub fn executar_status(&self, args: &[String]) -> Result<(), String> {
         match Command::new(&self.cfg.ytdlp).args(args).status() {
             Ok(status) if status.success() => Ok(()),
@@ -146,20 +149,78 @@ impl App {
         }
     }
 
-    /// Ensures the runtime (with the terminal suspended by the caller) and
-    /// lists the available heights for a video link.
+    /// Suppress backend console prints while a full-screen UI owns the
+    /// terminal (the TUI re-enables them on exit for the box fallback).
+    pub fn set_quiet(&mut self, quiet: bool) {
+        self.cfg.quiet = quiet;
+    }
+
+    /// Ensures the runtime and lists the available heights for a video link.
     pub fn fetch_heights(&mut self, link: &str) -> Result<Option<Vec<i64>>, String> {
         self.ensure_runtime_string()?;
         Ok(self.listar_alturas(link))
     }
 
-    /// Ensures the runtime and runs one download inheriting the terminal.
-    /// The caller must suspend any full-screen UI around this call.
-    pub fn run_download(&mut self, kind: DownloadKind, link: &str) -> Result<(), String> {
+    /// Runs one download with stdout/stderr piped, forwarding output lines
+    /// (with `--progress --newline`, so progress arrives line by line) to
+    /// `tx` instead of the terminal. The child pid is published in `pid`
+    /// so the caller can cancel the download.
+    pub fn run_download_streaming(
+        &mut self,
+        kind: DownloadKind,
+        link: &str,
+        tx: mpsc::Sender<String>,
+        pid: Arc<AtomicU32>,
+    ) -> Result<(), String> {
         self.ensure_runtime_string()?;
         let mut args = kind.args(&self.cfg);
+        args.push("--progress".to_string());
+        args.push("--newline".to_string());
         args.push(link.to_string());
-        self.executar_status(&args)
+        let mut child = Command::new(&self.cfg.ytdlp)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Erro ao executar o yt-dlp: {e}"))?;
+        pid.store(child.id(), Ordering::SeqCst);
+        let stderr_tx = tx.clone();
+        let stderr_reader = child.stderr.take().map(|stderr| {
+            std::thread::spawn(move || {
+                for line in BufReader::new(stderr).lines() {
+                    match line {
+                        Ok(line) => {
+                            if stderr_tx.send(line).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })
+        });
+        if let Some(stdout) = child.stdout.take() {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        }
+        let status = child.wait();
+        pid.store(0, Ordering::SeqCst);
+        if let Some(reader) = stderr_reader {
+            let _ = reader.join();
+        }
+        match status {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!(
+                "O download falhou (yt-dlp retornou código {}).",
+                status.code().unwrap_or(-1)
+            )),
+            Err(e) => Err(format!("Erro ao executar o yt-dlp: {e}")),
+        }
     }
 
     /// True = download another, False = back to the main menu.

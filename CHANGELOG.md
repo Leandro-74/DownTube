@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Standard project structure: project `AGENTS.md`, `docs/` (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`, `PITFALLS.md`), an English `README.md` with a Brazilian Portuguese counterpart, `.gitattributes`, and `.env.example`.
 - Rust wrapper pilot in `rust/`, merged after passing the Windows parity battery (identical yt-dlp arguments, downloads, and PO Token behavior) and a manual maintainer test. Python remains the shipping release path until the distribution switch.
+- TUI prototype (`beta` branch, issue #5/#6): compact centered panel in brand red (`#bf0000`) instead of a full-screen fill, with downloads shown as an in-TUI progress bar/spinner instead of the raw yt-dlp log.
 
 ## [1.1.1] - 2026-10-28
 

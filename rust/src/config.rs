@@ -28,6 +28,8 @@ pub struct Config {
     pub stamp: PathBuf,
     pub music_dir: PathBuf,
     pub video_dir: PathBuf,
+    /// Suppress console prints while a full-screen UI owns the terminal.
+    pub quiet: bool,
 }
 
 impl Config {
@@ -45,6 +47,7 @@ impl Config {
             cache_dir,
             music_dir,
             video_dir,
+            quiet: false,
         }
     }
 
@@ -297,7 +300,9 @@ fn download_ytdlp(cfg: &Config) -> Result<(), String> {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/{}",
         ytdlp_name()
     );
-    println!("Baixando yt-dlp (primeira execução)...");
+    if !cfg.quiet {
+        println!("Baixando yt-dlp (primeira execução)...");
+    }
     let tmp = cfg.cache_dir.join(format!("{}.part", ytdlp_name()));
     let response = ureq::get(&url).call().map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -350,7 +355,7 @@ fn run_update(cfg: &Config) -> bool {
     match output {
         Some(out) => {
             let text = String::from_utf8_lossy(&out.stdout);
-            if text.contains("Updated") {
+            if text.contains("Updated") && !cfg.quiet {
                 println!("{}", text.trim());
             }
             out.status.success()
@@ -416,10 +421,12 @@ pub fn start_bgutil(cfg: &Config) -> Option<BgutilGuard> {
     }
     let binary = cfg.bgutil_binary();
     if !binary.is_file() {
-        eprintln!(
-            "[aviso] bgutil-pot não encontrado em {}, seguindo sem PO Token provider.",
-            binary.display()
-        );
+        if !cfg.quiet {
+            eprintln!(
+                "[aviso] bgutil-pot não encontrado em {}, seguindo sem PO Token provider.",
+                binary.display()
+            );
+        }
         return None;
     }
     let mut child = match Command::new(&binary)
@@ -430,7 +437,9 @@ pub fn start_bgutil(cfg: &Config) -> Option<BgutilGuard> {
     {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("[aviso] Falha ao iniciar bgutil-pot: {e}");
+            if !cfg.quiet {
+                eprintln!("[aviso] Falha ao iniciar bgutil-pot: {e}");
+            }
             return None;
         }
     };
@@ -441,12 +450,16 @@ pub fn start_bgutil(cfg: &Config) -> Option<BgutilGuard> {
         }
         match child.try_wait() {
             Ok(Some(_)) => {
-                eprintln!("[aviso] bgutil-pot encerrou antes de ficar pronto.");
+                if !cfg.quiet {
+                    eprintln!("[aviso] bgutil-pot encerrou antes de ficar pronto.");
+                }
                 return None;
             }
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    eprintln!("[aviso] bgutil-pot não respondeu a tempo; seguindo sem PO Token.");
+                    if !cfg.quiet {
+                        eprintln!("[aviso] bgutil-pot não respondeu a tempo; seguindo sem PO Token.");
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     return None;
@@ -478,6 +491,7 @@ mod tests {
             stamp: PathBuf::from("/tmp/downtube-test-cache/ytdlp-atualizado"),
             music_dir: PathBuf::from("/tmp/Music"),
             video_dir: PathBuf::from("/tmp/Videos"),
+            quiet: false,
         }
     }
 

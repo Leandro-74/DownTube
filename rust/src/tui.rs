@@ -1,12 +1,19 @@
-//! Full-screen TUI (ratatui + crossterm).
+//! Compact TUI (ratatui + crossterm): a centered panel sized to the
+//! content, in brand red, instead of filling the whole terminal.
 //!
 //! The state machine ([`UiState`]) is pure and testable: it turns key/paste
-//! events into [`Effect`]s. The event loop executes effects, suspending the
-//! terminal around backend calls (`fetch_heights` / `run_download`) that
-//! may print progress to the normal screen.
+//! events into [`Effect`]s. The event loop executes effects on a worker
+//! thread: height fetching and downloads run there with yt-dlp output
+//! piped back line by line, so the panel stays up showing a spinner /
+//! progress bar instead of dumping the raw yt-dlp log.
 
 use std::io::{self, Stdout};
 use std::panic;
+#[cfg(windows)]
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 use crossterm::{
     cursor::Show,
@@ -21,7 +28,8 @@ use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Position, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    text::{Line, Span},
+    widgets::{Block, Borders, Gauge, List, ListItem, ListState, Paragraph, Wrap},
     Frame, Terminal,
 };
 
@@ -34,6 +42,12 @@ const FINAL_ITEMS: [&str; 2] = ["Voltar ao menu", "Baixar outro"];
 const NAV_HELP: &str = "↑/↓ navegar · Enter confirmar · Esc voltar · Ctrl+C sair";
 const LINK_HELP: &str = "Enter confirmar · Esc voltar · Ctrl+C sair";
 const MESSAGE_HELP: &str = "Enter continuar · Esc voltar · Ctrl+C sair";
+const PROGRESS_HELP: &str = "Ctrl+C cancelar download";
+/// Brand red.
+const BRAND: Color = Color::Rgb(0xbf, 0x00, 0x00);
+/// Desired panel width; smaller terminals get the full width.
+const PANEL_WIDTH: u16 = 64;
+const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinkKind {
@@ -100,6 +114,20 @@ pub(crate) enum Screen {
         kind: LinkKind,
         selected: usize,
     },
+    /// Fetching video heights on the worker thread (spinner only).
+    Loading {
+        tick: u64,
+    },
+    /// Download in progress on the worker thread: short status derived
+    /// from yt-dlp output lines, plus a percent when yt-dlp reports one.
+    Progress {
+        kind: LinkKind,
+        link: String,
+        status: String,
+        percent: Option<u16>,
+        tick: u64,
+        last_error: Option<String>,
+    },
 }
 
 /// Work for the event loop; the pure state machine never touches the backend.
@@ -109,6 +137,8 @@ pub(crate) enum Effect {
     Exit,
     FetchHeights { link: String },
     Download { kind: DownloadKind, link: String },
+    /// Ctrl+C while a worker download is running: kill yt-dlp, keep waiting.
+    CancelDownload,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,11 +170,15 @@ impl UiState {
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Effect {
-        // Ctrl+C exits from anywhere, before any screen-specific handling.
+        // Ctrl+C exits from anywhere, except during a worker download,
+        // where it cancels yt-dlp instead of abandoning the worker.
         let ctrl_c = matches!(key.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&'c'))
             && key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl_c {
-            return Effect::Exit;
+            return match self.screen {
+                Screen::Progress { .. } => Effect::CancelDownload,
+                _ => Effect::Exit,
+            };
         }
 
         // Take the screen out so each arm can freely build its replacement.
@@ -324,6 +358,12 @@ impl UiState {
                 self.screen = Screen::Final { kind, selected };
                 Effect::None
             }
+            // Busy screens ignore keys; the event loop polls them while the
+            // worker runs (Ctrl+C is handled above as CancelDownload).
+            Screen::Loading { .. } | Screen::Progress { .. } => {
+                self.screen = current;
+                Effect::None
+            }
         }
     }
 
@@ -339,6 +379,76 @@ impl UiState {
             input.push_str(&cleaned);
         }
     }
+
+    /// Fold one raw yt-dlp output line into the Progress screen. Lines that
+    /// carry no percent, status, or error are ignored (no log dump).
+    pub(crate) fn apply_download_line(&mut self, line: &str) {
+        if let Screen::Progress {
+            status,
+            percent,
+            last_error,
+            ..
+        } = &mut self.screen
+        {
+            if let Some(p) = parse_percent(line) {
+                *percent = Some(p);
+            }
+            if let Some(s) = status_from_line(line) {
+                *status = s;
+            }
+            if let Some(e) = line.strip_prefix("ERROR:") {
+                *last_error = Some(e.trim().to_string());
+            }
+        }
+    }
+
+    /// Advance the spinner on busy screens.
+    pub(crate) fn tick(&mut self) {
+        match &mut self.screen {
+            Screen::Loading { tick } | Screen::Progress { tick, .. } => *tick += 1,
+            _ => {}
+        }
+    }
+}
+
+/// Extract the percent from a yt-dlp progress line such as
+/// `[download]  45.3% of ~  10.00MiB at  1.23MiB/s ETA 00:05`.
+fn parse_percent(line: &str) -> Option<u16> {
+    let idx = line.find("% of")?;
+    let token = line[..idx].split_whitespace().last()?;
+    let value: f64 = token.parse().ok()?;
+    Some(value.round().clamp(0.0, 100.0) as u16)
+}
+
+/// Short human status for the few yt-dlp lines worth showing; `None` for
+/// everything else (webpage fetching, ffmpeg chatter, warnings, ...).
+fn status_from_line(line: &str) -> Option<String> {
+    if let Some(destination) = line
+        .strip_prefix("[download] Destination:")
+        .or_else(|| line.strip_prefix("[ExtractAudio] Destination:"))
+    {
+        let path = destination.trim();
+        let name = path
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or(path);
+        return Some(name.to_string());
+    }
+    if line.starts_with("[download] Downloading item") {
+        return Some(line.trim_start_matches("[download] ").to_string());
+    }
+    if line.starts_with("[Merger]") {
+        return Some("Mesclando áudio e vídeo…".to_string());
+    }
+    if line.contains("Convertor") || line.starts_with("[VideoConvertor]") {
+        return Some("Convertendo vídeo…".to_string());
+    }
+    None
+}
+
+fn spinner_frame(tick: u64) -> &'static str {
+    SPINNER_FRAMES[(tick % SPINNER_FRAMES.len() as u64) as usize]
 }
 
 /// Best-effort terminal restore: normal screen, raw mode off, cursor shown.
@@ -358,15 +468,6 @@ fn install_panic_hook() {
     }));
 }
 
-/// Show the normal screen so backend output is visible. Best effort.
-fn suspend_terminal(terminal: &mut AppTerminal) {
-    let _ = terminal.show_cursor();
-    let _ = disable_raw_mode();
-    let mut stdout = io::stdout();
-    let _ = stdout.execute(LeaveAlternateScreen);
-    let _ = stdout.execute(DisableBracketedPaste);
-}
-
 /// Enter raw mode + alternate screen + bracketed paste with a fresh terminal.
 fn enter_terminal() -> io::Result<AppTerminal> {
     enable_raw_mode()?;
@@ -384,24 +485,175 @@ fn enter_terminal() -> io::Result<AppTerminal> {
     result
 }
 
-// Resume after suspension is the same sequence as entering: a fresh terminal.
-fn resume_terminal() -> io::Result<AppTerminal> {
-    enter_terminal()
+enum WorkerResult {
+    Heights {
+        link: String,
+        result: Result<Option<Vec<i64>>, String>,
+    },
+    Download(Result<(), String>),
 }
 
-/// Run the full-screen UI. `Err` is returned only when terminal
-/// initialization (or re-initialization after suspension) fails, so the
-/// caller can fall back to the box menu.
+struct BusyWorker {
+    pid: Arc<AtomicU32>,
+    lines: mpsc::Receiver<String>,
+    done: mpsc::Receiver<(App, WorkerResult)>,
+    cancelled: bool,
+}
+
+fn spawn_fetch(app: App, link: String) -> BusyWorker {
+    let (line_tx, lines) = mpsc::channel();
+    drop(line_tx);
+    let (done_tx, done) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut app = app;
+        let result = app.fetch_heights(&link);
+        let _ = done_tx.send((app, WorkerResult::Heights { link, result }));
+    });
+    BusyWorker {
+        pid: Arc::new(AtomicU32::new(0)),
+        lines,
+        done,
+        cancelled: false,
+    }
+}
+
+fn spawn_download(app: App, kind: DownloadKind, link: String) -> BusyWorker {
+    let (line_tx, lines) = mpsc::channel();
+    let (done_tx, done) = mpsc::channel();
+    let pid = Arc::new(AtomicU32::new(0));
+    let pid_for_worker = pid.clone();
+    std::thread::spawn(move || {
+        let mut app = app;
+        let result = app.run_download_streaming(kind, &link, line_tx, pid_for_worker);
+        let _ = done_tx.send((app, WorkerResult::Download(result)));
+    });
+    BusyWorker {
+        pid,
+        lines,
+        done,
+        cancelled: false,
+    }
+}
+
+fn kill_pid(pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid as i32, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Run the TUI. `Err` is returned only when terminal initialization
+/// fails, so the caller can fall back to the box menu.
 pub fn run(app: &mut App) -> Result<(), String> {
     install_panic_hook();
-    let mut terminal = enter_terminal().map_err(|e| e.to_string())?;
+    app.set_quiet(true);
+    let mut terminal = match enter_terminal() {
+        Ok(t) => t,
+        Err(e) => {
+            app.set_quiet(false);
+            return Err(e.to_string());
+        }
+    };
+    // The App moves to the worker thread for fetch/download and comes
+    // back through the done channel; a placeholder sits in `*app` meanwhile.
+    let mut owned: Option<App> = Some(std::mem::replace(app, App::new()));
     let mut state = UiState::new();
-    let mut init_error: Option<String> = None;
+    let mut worker: Option<BusyWorker> = None;
 
     loop {
         if terminal.draw(|frame| draw(frame, &state)).is_err() {
             break;
         }
+
+        if let Some(busy) = &mut worker {
+            // Poll briefly so the spinner animates and progress lines flow.
+            if event::poll(Duration::from_millis(100)).unwrap_or(false) {
+                if let Ok(Event::Key(key)) = event::read() {
+                    if key.kind == KeyEventKind::Press
+                        && state.handle_key(key) == Effect::CancelDownload
+                    {
+                        busy.cancelled = true;
+                        let pid = busy.pid.load(Ordering::SeqCst);
+                        if pid > 0 {
+                            kill_pid(pid);
+                        }
+                        if let Screen::Progress { status, .. } = &mut state.screen {
+                            *status = "Cancelando…".to_string();
+                        }
+                    }
+                }
+            }
+            state.tick();
+            while let Ok(line) = busy.lines.try_recv() {
+                state.apply_download_line(&line);
+            }
+            if let Ok((returned, result)) = busy.done.try_recv() {
+                let cancelled = busy.cancelled;
+                owned = Some(returned);
+                worker = None;
+                state.screen = match result {
+                    WorkerResult::Heights { link, result } => match result {
+                        Err(msg) => Screen::Message {
+                            text: msg,
+                            action: MessageAction::ExitApp,
+                        },
+                        Ok(None) => Screen::Message {
+                            text: "Não foi possível obter as informações do vídeo.".to_string(),
+                            action: MessageAction::BackToLink(LinkKind::Video),
+                        },
+                        Ok(Some(heights)) if heights.is_empty() => Screen::Message {
+                            text: "Nenhuma resolução de vídeo encontrada!".to_string(),
+                            action: MessageAction::BackToLink(LinkKind::Video),
+                        },
+                        Ok(Some(heights)) => Screen::Heights {
+                            link,
+                            heights,
+                            selected: 0,
+                        },
+                    },
+                    WorkerResult::Download(result) => {
+                        let (link_kind, link, last_error) = match &state.screen {
+                            Screen::Progress {
+                                kind,
+                                link,
+                                last_error,
+                                ..
+                            } => (*kind, link.clone(), last_error.clone()),
+                            _ => (LinkKind::Music, String::new(), None),
+                        };
+                        match (result, cancelled) {
+                            (Ok(()), _) => Screen::Final {
+                                kind: link_kind,
+                                selected: 0,
+                            },
+                            (Err(_), true) => Screen::Message {
+                                text: "Download cancelado.".to_string(),
+                                action: MessageAction::BackToLink(link_kind),
+                            },
+                            (Err(msg), false) => {
+                                let detail = last_error
+                                    .map(|e| format!("\n{e}"))
+                                    .unwrap_or_default();
+                                Screen::Message {
+                                    text: format!("{msg}{detail}\n\nLink: {link}"),
+                                    action: MessageAction::BackToLink(link_kind),
+                                }
+                            }
+                        }
+                    }
+                };
+            }
+            continue;
+        }
+
         let event = match event::read() {
             Ok(event) => event,
             Err(_) => break,
@@ -415,63 +667,25 @@ pub fn run(app: &mut App) -> Result<(), String> {
             _ => Effect::None,
         };
         match effect {
-            Effect::None => {}
+            Effect::None | Effect::CancelDownload => {}
             Effect::Exit => break,
             Effect::FetchHeights { link } => {
-                suspend_terminal(&mut terminal);
-                let result = app.fetch_heights(&link);
-                match resume_terminal() {
-                    Ok(new_terminal) => {
-                        terminal = new_terminal;
-                        state.screen = match result {
-                            Err(msg) => Screen::Message {
-                                text: msg,
-                                action: MessageAction::ExitApp,
-                            },
-                            Ok(None) => Screen::Message {
-                                text: "Não foi possível obter as informações do vídeo.".to_string(),
-                                action: MessageAction::BackToLink(LinkKind::Video),
-                            },
-                            Ok(Some(heights)) if heights.is_empty() => Screen::Message {
-                                text: "Nenhuma resolução de vídeo encontrada!".to_string(),
-                                action: MessageAction::BackToLink(LinkKind::Video),
-                            },
-                            Ok(Some(heights)) => Screen::Heights {
-                                link,
-                                heights,
-                                selected: 0,
-                            },
-                        };
-                    }
-                    Err(e) => {
-                        init_error = Some(e.to_string());
-                        break;
-                    }
-                }
+                state.screen = Screen::Loading { tick: 0 };
+                let taken = owned.take().expect("app is idle outside the worker");
+                worker = Some(spawn_fetch(taken, link));
             }
             Effect::Download { kind, link } => {
                 let link_kind = LinkKind::from(kind);
-                suspend_terminal(&mut terminal);
-                let result = app.run_download(kind, &link);
-                match resume_terminal() {
-                    Ok(new_terminal) => {
-                        terminal = new_terminal;
-                        state.screen = match result {
-                            Ok(()) => Screen::Final {
-                                kind: link_kind,
-                                selected: 0,
-                            },
-                            Err(msg) => Screen::Message {
-                                text: format!("{msg}\n\nLink: {link}"),
-                                action: MessageAction::BackToLink(link_kind),
-                            },
-                        };
-                    }
-                    Err(e) => {
-                        init_error = Some(e.to_string());
-                        break;
-                    }
-                }
+                state.screen = Screen::Progress {
+                    kind: link_kind,
+                    link: link.clone(),
+                    status: "Baixando…".to_string(),
+                    percent: None,
+                    tick: 0,
+                    last_error: None,
+                };
+                let taken = owned.take().expect("app is idle outside the worker");
+                worker = Some(spawn_download(taken, kind, link));
             }
         }
     }
@@ -479,23 +693,70 @@ pub fn run(app: &mut App) -> Result<(), String> {
     let _ = terminal.show_cursor();
     drop(terminal);
     restore_terminal();
-    match init_error {
-        Some(e) => Err(e),
-        None => Ok(()),
+    if let Some(real) = owned.take() {
+        *app = real;
     }
+    app.set_quiet(false);
+    Ok(())
 }
 
 fn help_text(screen: &Screen) -> &'static str {
     match screen {
         Screen::Link { .. } => LINK_HELP,
         Screen::Message { .. } => MESSAGE_HELP,
+        Screen::Progress { .. } => PROGRESS_HELP,
+        Screen::Loading { .. } => "Ctrl+C sair",
         _ => NAV_HELP,
     }
 }
 
+/// Center a `width`x`height` rect in `area`, clamped to the terminal.
+fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    }
+}
+
+fn wrapped_lines(text: &str, width: u16) -> u16 {
+    let width = width.max(1);
+    text.lines()
+        .map(|line| {
+            let len = line.chars().count() as u16;
+            len.div_ceil(width).max(1)
+        })
+        .sum()
+}
+
+/// Panel height per screen: content rows + borders + help line.
+fn panel_height(screen: &Screen, panel_width: u16) -> u16 {
+    let inner_width = panel_width.saturating_sub(2).max(1);
+    let content: u16 = match screen {
+        Screen::Main { .. } => MAIN_ITEMS.len() as u16 + 1,
+        Screen::Heights { heights, .. } => heights.len().max(1) as u16,
+        Screen::Final { .. } => FINAL_ITEMS.len() as u16 + 1,
+        Screen::Link { .. } => 6,
+        Screen::Message { text, .. } => {
+            let body = format!("{text}\n\nPressione Enter para continuar.");
+            wrapped_lines(&body, inner_width).clamp(3, 12)
+        }
+        Screen::Loading { .. } => 3,
+        Screen::Progress { .. } => 5,
+    };
+    content + 3
+}
+
 fn render_list(frame: &mut Frame, area: Rect, items: Vec<ListItem<'static>>, selected: usize) {
     let list = List::new(items)
-        .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+        .highlight_style(
+            Style::default()
+                .fg(BRAND)
+                .add_modifier(Modifier::BOLD),
+        )
         .highlight_symbol("▸ ");
     let mut list_state = ListState::default();
     list_state.select(Some(selected));
@@ -503,21 +764,37 @@ fn render_list(frame: &mut Frame, area: Rect, items: Vec<ListItem<'static>>, sel
 }
 
 fn draw(frame: &mut Frame, state: &UiState) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(0), Constraint::Length(3)])
-        .split(frame.area());
-    let area = chunks[0];
-    let footer_area = chunks[1];
+    let panel_width = PANEL_WIDTH.min(frame.area().width);
+    let area = centered_rect(
+        frame.area(),
+        panel_width,
+        panel_height(&state.screen, panel_width),
+    );
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
 
     let title = match &state.screen {
         Screen::Link { kind, .. } => format!("DownTube - Baixar {}", kind.title()),
         Screen::Message { .. } => "DownTube - Aviso".to_string(),
+        Screen::Progress { .. } => "DownTube - Baixando".to_string(),
         _ => "DownTube".to_string(),
     };
-    let block = Block::default().borders(Borders::ALL).title(title);
-    let inner = block.inner(area);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(BRAND))
+        .title(Line::from(Span::styled(
+            title,
+            Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
+        )));
+    let inner_all = block.inner(area);
     frame.render_widget(block, area);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(1)])
+        .split(inner_all);
+    let inner = chunks[0];
+    let footer_area = chunks[1];
 
     match &state.screen {
         Screen::Main { selected } => {
@@ -557,7 +834,10 @@ fn draw(frame: &mut Frame, state: &UiState) {
                 .wrap(Wrap { trim: true }),
                 rows[0],
             );
-            let field_block = Block::default().borders(Borders::ALL).title("Link");
+            let field_block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(BRAND))
+                .title("Link");
             let field_inner = field_block.inner(rows[1]);
             frame.render_widget(field_block, rows[1]);
             if field_inner.width > 0 && field_inner.height > 0 {
@@ -588,10 +868,60 @@ fn draw(frame: &mut Frame, state: &UiState) {
                 inner,
             );
         }
+        Screen::Loading { tick } => {
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(
+                        spinner_frame(*tick),
+                        Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" Obtendo informações do vídeo…"),
+                ])),
+                inner,
+            );
+        }
+        Screen::Progress {
+            status,
+            percent,
+            tick,
+            ..
+        } => {
+            let rows = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(2), Constraint::Length(1)])
+                .split(inner);
+            frame.render_widget(
+                Paragraph::new(status.as_str()).wrap(Wrap { trim: true }),
+                rows[0],
+            );
+            match percent {
+                Some(p) => {
+                    frame.render_widget(
+                        Gauge::default()
+                            .gauge_style(Style::default().fg(BRAND).bg(Color::DarkGray))
+                            .percent(*p)
+                            .label(format!("{p}%")),
+                        rows[1],
+                    );
+                }
+                None => {
+                    frame.render_widget(
+                        Paragraph::new(Line::from(vec![
+                            Span::styled(
+                                spinner_frame(*tick),
+                                Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
+                            ),
+                            Span::raw(" Baixando…"),
+                        ])),
+                        rows[1],
+                    );
+                }
+            }
+        }
     }
 
-    let footer = Paragraph::new(help_text(&state.screen))
-        .block(Block::default().borders(Borders::ALL).title("Ajuda"));
+    let footer =
+        Paragraph::new(help_text(&state.screen)).style(Style::default().fg(Color::DarkGray));
     frame.render_widget(footer, footer_area);
 }
 
@@ -976,5 +1306,84 @@ mod tests {
             assert_eq!(state.handle_key(ctrl_c()), Effect::Exit);
             assert_eq!(state.screen, expected);
         }
+    }
+
+    #[test]
+    fn parse_percent_reads_ytdlp_progress_lines() {
+        assert_eq!(
+            parse_percent("[download]  45.3% of ~  10.00MiB at  1.23MiB/s ETA 00:05"),
+            Some(45)
+        );
+        assert_eq!(parse_percent("[download] 100% of 10.00MiB in 00:08"), Some(100));
+        assert_eq!(parse_percent("[download] Destination: /tmp/x.mp4"), None);
+        assert_eq!(parse_percent(""), None);
+    }
+
+    #[test]
+    fn status_from_line_shows_only_meaningful_lines() {
+        assert_eq!(
+            status_from_line("[download] Destination: /home/u/Músicas/Song.mp3"),
+            Some("Song.mp3".to_string())
+        );
+        assert_eq!(
+            status_from_line(r"[download] Destination: C:\Users\u\Videos\Clip.mp4"),
+            Some("Clip.mp4".to_string())
+        );
+        assert_eq!(
+            status_from_line("[Merger] Merging formats into \"x.mp4\""),
+            Some("Mesclando áudio e vídeo…".to_string())
+        );
+        assert_eq!(status_from_line("[info] abc: Downloading webpage"), None);
+        assert_eq!(status_from_line("WARNING: something"), None);
+    }
+
+    #[test]
+    fn progress_screen_applies_lines_and_ctrl_c_cancels() {
+        let mut state = at(Screen::Progress {
+            kind: LinkKind::Video,
+            link: "v".to_string(),
+            status: "Baixando…".to_string(),
+            percent: None,
+            tick: 0,
+            last_error: None,
+        });
+        state.apply_download_line("[download] Destination: /tmp/Clip.mp4");
+        state.apply_download_line("[download]  45.3% of ~  10.00MiB at  1.00MiB/s ETA 00:05");
+        state.apply_download_line("[info] ignored noise");
+        state.tick();
+        assert_eq!(
+            state.screen,
+            Screen::Progress {
+                kind: LinkKind::Video,
+                link: "v".to_string(),
+                status: "Clip.mp4".to_string(),
+                percent: Some(45),
+                tick: 1,
+                last_error: None,
+            }
+        );
+        state.apply_download_line("ERROR: Video unavailable");
+        assert_eq!(state.handle_key(ctrl_c()), Effect::CancelDownload);
+        assert_eq!(state.handle_key(key(KeyCode::Enter)), Effect::None);
+    }
+
+    #[test]
+    fn spinner_frames_cycle() {
+        assert_ne!(spinner_frame(0), spinner_frame(1));
+        assert_eq!(spinner_frame(0), spinner_frame(SPINNER_FRAMES.len() as u64));
+    }
+
+    #[test]
+    fn panel_is_centered_and_capped_on_large_terminals() {
+        let area = Rect::new(0, 0, 200, 50);
+        let rect = centered_rect(area, PANEL_WIDTH, 8);
+        assert_eq!(rect.width, PANEL_WIDTH);
+        assert_eq!(rect.x, (200 - PANEL_WIDTH) / 2);
+        assert_eq!(rect.y, (50 - 8) / 2);
+        // Small terminal: panel fills it instead of overflowing.
+        let small = centered_rect(Rect::new(0, 0, 40, 10), PANEL_WIDTH, 8);
+        assert_eq!((small.width, small.height), (40, 8));
+        // Main-menu panel is compact, not full-screen.
+        assert!(panel_height(&Screen::Main { selected: 0 }, PANEL_WIDTH) < 50);
     }
 }
