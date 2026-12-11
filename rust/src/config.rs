@@ -196,8 +196,12 @@ pub fn ytdlp_name() -> &'static str {
 /// frozen layout (no PyInstaller in the pilot):
 /// 1. `DOWNTUBE_BIN_DIR` override (pilot addition, for tests and packaging);
 /// 2. `/usr/bin` when both `ffmpeg` and `bgutil-pot` exist there;
-/// 3. development layout: nearest ancestor (of the exe or the cwd) that
-///    contains `src/downtube/yt-dlp-plugins`, else the exe directory.
+/// 3. development layout: nearest ancestor (of the exe or the cwd) whose
+///    `src/downtube` actually contains a platform `ffmpeg` binary (on a
+///    Linux clone that folder holds only plugins/scripts, so it must not
+///    win over the system ffmpeg);
+/// 4. `/usr/bin` when only `ffmpeg` exists there (bgutil then reports
+///    missing, but downloads work); otherwise the exe directory.
 fn resolve_ffmpeg_dir() -> PathBuf {
     if let Ok(dir) = env::var("DOWNTUBE_BIN_DIR") {
         if !dir.is_empty() {
@@ -217,13 +221,19 @@ fn resolve_ffmpeg_dir() -> PathBuf {
     if let Ok(cwd) = env::current_dir() {
         starts.push(cwd);
     }
+    let ffmpeg_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     for start in starts {
         for ancestor in start.ancestors() {
             let candidate = ancestor.join("src").join("downtube");
-            if candidate.join("yt-dlp-plugins").is_dir() {
+            if candidate.join("yt-dlp-plugins").is_dir()
+                && candidate.join(ffmpeg_name).exists()
+            {
                 return candidate;
             }
         }
+    }
+    if usr_bin.join("ffmpeg").exists() {
+        return usr_bin.to_path_buf();
     }
     env::current_exe()
         .ok()
