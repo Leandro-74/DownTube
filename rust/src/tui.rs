@@ -20,7 +20,7 @@ use crossterm::{
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Position, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
     Frame, Terminal,
 };
@@ -122,6 +122,16 @@ impl Default for UiState {
     }
 }
 
+/// Whether a character key should be treated as text input. Plain typing
+/// (no modifiers, or Shift) is text. Ctrl-alone and Alt-alone chords are
+/// commands and are rejected. Ctrl+Alt together is AltGr on Windows (used
+/// by PT-BR layouts for characters such as `/` and `?`), so it is text.
+fn is_text_input(modifiers: KeyModifiers) -> bool {
+    let ctrl = modifiers.contains(KeyModifiers::CONTROL);
+    let alt = modifiers.contains(KeyModifiers::ALT);
+    !(ctrl ^ alt)
+}
+
 impl UiState {
     pub(crate) fn new() -> Self {
         UiState {
@@ -211,11 +221,7 @@ impl UiState {
                     KeyCode::Backspace => {
                         input.pop();
                     }
-                    KeyCode::Char(c)
-                        if !key
-                            .modifiers
-                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                    {
+                    KeyCode::Char(c) if is_text_input(key.modifiers) => {
                         input.push(c);
                     }
                     _ => {}
@@ -328,7 +334,7 @@ impl UiState {
             let cleaned: String = text
                 .trim()
                 .chars()
-                .filter(|c| *c != '\n' && *c != '\r')
+                .filter(|c| !c.is_control())
                 .collect();
             input.push_str(&cleaned);
         }
@@ -456,7 +462,7 @@ pub fn run(app: &mut App) -> Result<(), String> {
                                 selected: 0,
                             },
                             Err(msg) => Screen::Message {
-                                text: msg,
+                                text: format!("{msg}\n\nLink: {link}"),
                                 action: MessageAction::BackToLink(link_kind),
                             },
                         };
@@ -506,6 +512,7 @@ fn draw(frame: &mut Frame, state: &UiState) {
 
     let title = match &state.screen {
         Screen::Link { kind, .. } => format!("DownTube - Baixar {}", kind.title()),
+        Screen::Message { .. } => "DownTube - Aviso".to_string(),
         _ => "DownTube".to_string(),
     };
     let block = Block::default().borders(Borders::ALL).title(title);
@@ -535,18 +542,49 @@ fn draw(frame: &mut Frame, state: &UiState) {
             render_list(frame, inner, items, *selected);
         }
         Screen::Link { input, .. } => {
-            frame.render_widget(Paragraph::new(input.as_str()), inner);
-            if inner.width > 0 && inner.height > 0 {
-                let offset = input.chars().count().min(usize::from(inner.width - 1)) as u16;
+            let rows = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(3),
+                    Constraint::Length(3),
+                    Constraint::Min(0),
+                ])
+                .split(inner);
+            frame.render_widget(
+                Paragraph::new(
+                    "Cole o link abaixo e pressione Enter.\nDeixe vazio para voltar ao menu.",
+                )
+                .wrap(Wrap { trim: true }),
+                rows[0],
+            );
+            let field_block = Block::default().borders(Borders::ALL).title("Link");
+            let field_inner = field_block.inner(rows[1]);
+            frame.render_widget(field_block, rows[1]);
+            if field_inner.width > 0 && field_inner.height > 0 {
+                let chars: Vec<char> = input.chars().collect();
+                let avail = usize::from(field_inner.width).saturating_sub(1).max(1);
+                let start = chars.len().saturating_sub(avail);
+                let visible: String = chars[start..].iter().collect();
+                if input.is_empty() {
+                    frame.render_widget(
+                        Paragraph::new("https://...")
+                            .style(Style::default().fg(Color::DarkGray)),
+                        field_inner,
+                    );
+                } else {
+                    frame.render_widget(Paragraph::new(visible.as_str()), field_inner);
+                }
+                let offset = visible.chars().count() as u16;
                 frame.set_cursor_position(Position {
-                    x: inner.x.saturating_add(offset),
-                    y: inner.y,
+                    x: field_inner.x.saturating_add(offset),
+                    y: field_inner.y,
                 });
             }
         }
         Screen::Message { text, .. } => {
             frame.render_widget(
-                Paragraph::new(text.as_str()).wrap(Wrap { trim: true }),
+                Paragraph::new(format!("{text}\n\nPressione Enter para continuar."))
+                    .wrap(Wrap { trim: true }),
                 inner,
             );
         }
@@ -711,6 +749,45 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn link_accepts_altgr_characters_used_by_pt_br_layouts() {
+        // Regression: on PT-BR keyboards, '/' and '?' arrive via AltGr,
+        // which Windows reports as CONTROL|ALT together. Those characters
+        // must be typed into the link instead of being swallowed (they
+        // previously mangled pasted/typed URLs at exactly those positions).
+        let mut state = at(Screen::Link {
+            kind: LinkKind::Music,
+            input: "https:".to_string(),
+        });
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for c in ['/', '/', '?', '='] {
+            assert_eq!(
+                state.handle_key(KeyEvent::new(KeyCode::Char(c), altgr)),
+                Effect::None
+            );
+        }
+        assert_eq!(
+            state.handle_key(KeyEvent::new(KeyCode::Char('X'), KeyModifiers::SHIFT)),
+            Effect::None
+        );
+        assert_eq!(
+            state.screen,
+            Screen::Link {
+                kind: LinkKind::Music,
+                input: "https://?=X".to_string()
+            }
+        );
+        // Pasting a full URL keeps every punctuation character intact.
+        state.handle_paste("youtu.be/abc?si=1");
+        assert_eq!(
+            state.screen,
+            Screen::Link {
+                kind: LinkKind::Music,
+                input: "https://?=Xyoutu.be/abc?si=1".to_string()
+            }
+        );
     }
 
     #[test]
