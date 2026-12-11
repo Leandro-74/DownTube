@@ -1,4 +1,5 @@
 .git/
+.env
 venv/
 __pycache__/
 .vscode/
@@ -22,8 +23,9 @@ src/downtube/qjs
 src/downtube/backup/
 src/downtube/__pycache__/
 
-# Sobra do clone antigo do provider em TypeScript
-bgutil-ytdlp-pot-provider/
+# Leftovers from the old TypeScript provider clone (repository root only;
+# the vendored plugin under src/ must stay trackable)
+/bgutil-ytdlp-pot-provider/
 
 # Artefatos de build do plugin vendorizado
 *.egg-info/
