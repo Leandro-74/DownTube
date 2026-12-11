@@ -14,6 +14,24 @@ use serde::Deserialize;
 use crate::config::{ensure_ytdlp, start_bgutil, BgutilGuard, Config};
 use crate::menu;
 
+/// Which download a UI (box menu or TUI) wants to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadKind {
+    Music,
+    Playlist,
+    Video(i64),
+}
+
+impl DownloadKind {
+    pub fn args(&self, cfg: &Config) -> Vec<String> {
+        match *self {
+            DownloadKind::Music => cfg.args_music(),
+            DownloadKind::Playlist => cfg.args_playlist(),
+            DownloadKind::Video(height) => cfg.args_video(height),
+        }
+    }
+}
+
 pub struct App {
     cfg: Config,
     runtime_ready: bool,
@@ -91,23 +109,57 @@ impl App {
         Ok(())
     }
 
-    fn executar(&self, args: &[String]) -> bool {
+    /// UI-agnostic execution: runs yt-dlp inheriting the terminal and
+    /// reports failures as messages instead of pausing for input. The box
+    /// menu turns the message into print + pause; the TUI shows it on its
+    /// own screen (with the terminal suspended while yt-dlp runs).
+    pub fn executar_status(&self, args: &[String]) -> Result<(), String> {
         match Command::new(&self.cfg.ytdlp).args(args).status() {
-            Ok(status) if status.success() => true,
-            Ok(status) => {
-                println!(
-                    "\nO download falhou (yt-dlp retornou código {}).",
-                    status.code().unwrap_or(-1)
-                );
-                menu::pausar();
-                false
-            }
-            Err(e) => {
-                println!("\nErro ao executar o yt-dlp: {e}");
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!(
+                "O download falhou (yt-dlp retornou código {}).",
+                status.code().unwrap_or(-1)
+            )),
+            Err(e) => Err(format!("Erro ao executar o yt-dlp: {e}")),
+        }
+    }
+
+    fn executar(&self, args: &[String]) -> bool {
+        match self.executar_status(args) {
+            Ok(()) => true,
+            Err(msg) => {
+                println!("\n{msg}");
                 menu::pausar();
                 false
             }
         }
+    }
+
+    /// String version of the lazy initialization, for UIs that drive the
+    /// backend directly (the TUI). Caller is responsible for terminal
+    /// suspension: initialization may print download progress.
+    pub fn ensure_runtime_string(&mut self) -> Result<(), String> {
+        match self.ensure_runtime() {
+            Ok(()) => Ok(()),
+            Err(Outcome::Fatal) => Err("Não foi possível baixar o yt-dlp.".to_string()),
+            Err(_) => Err("Inicialização interrompida.".to_string()),
+        }
+    }
+
+    /// Ensures the runtime (with the terminal suspended by the caller) and
+    /// lists the available heights for a video link.
+    pub fn fetch_heights(&mut self, link: &str) -> Result<Option<Vec<i64>>, String> {
+        self.ensure_runtime_string()?;
+        Ok(self.listar_alturas(link))
+    }
+
+    /// Ensures the runtime and runs one download inheriting the terminal.
+    /// The caller must suspend any full-screen UI around this call.
+    pub fn run_download(&mut self, kind: DownloadKind, link: &str) -> Result<(), String> {
+        self.ensure_runtime_string()?;
+        let mut args = kind.args(&self.cfg);
+        args.push(link.to_string());
+        self.executar_status(&args)
     }
 
     /// True = download another, False = back to the main menu.
