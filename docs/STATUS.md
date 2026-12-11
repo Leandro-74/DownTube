@@ -26,7 +26,7 @@ Last updated: 2026-12-11
 | System | Commit | Checks run | Result |
 |---|---|---|---|
 | Windows (session host) | `b3c1e55` (Python runtime code) | `python -m py_compile` on the five wrapper modules; `git diff --check` | Pass (syntax only; no test suite exists) |
-| Windows (session host) | `97d7c3d` (Rust pilot) | `cargo test` (GNU toolchain): 7 passed; `cargo clippy` clean; parity battery vs. Python (heights, music MP3, 1080p video, PO Token, no orphan bgutil); manual maintainer test of all menu functions | Pass |
+| Windows (session host) | `97d7c3d`, merged in `4860c1f` (Rust pilot) | `cargo test` (GNU toolchain): 7 passed; `cargo clippy` clean; parity battery vs. Python (heights, music MP3, 1080p video, PO Token, no orphan bgutil); manual maintainer test of all menu functions | Pass |
 | Arch Linux | — | — | Unverified: no record exists yet |
 
 The Windows release build of the Python app runs in GitHub Actions on tags.
