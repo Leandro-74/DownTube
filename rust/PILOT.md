@@ -94,6 +94,15 @@ indicator while heights are fetched (the screen suspends immediately), no
 mouse support, and yt-dlp progress is shown on the normal screen during
 suspension rather than inside the TUI.
 
+Manual-test fix (2026-12-11): PT-BR AltGr characters (`/`, `?`) were being
+swallowed because AltGr arrives as Ctrl+Alt and the text-input guard
+rejected any Ctrl/Alt chord, mangling typed/pasted URLs (`https://youtu.be/…`
+arrived at yt-dlp with `/` and `?` stripped). The guard now accepts
+Ctrl+Alt (AltGr) while still rejecting Ctrl-alone and Alt-alone chords,
+with regression tests. The link screen also gained instructions, a visible
+bordered field with placeholder, horizontal scrolling for long links, and
+the error screen now echoes the failed link.
+
 ## Go / no-go criteria (issue #2)
 
 - [x] Cold startup to menu under 100 ms target on Windows (9 ms median to
