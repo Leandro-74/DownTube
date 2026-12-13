@@ -28,6 +28,7 @@ Last updated: 2026-12-11
 | Windows (session host) | `b3c1e55` (Python runtime code) | `python -m py_compile` on the five wrapper modules; `git diff --check` | Pass (syntax only; no test suite exists) |
 | Windows (session host) | `97d7c3d`, merged in `4860c1f` (Rust pilot) | `cargo test` (GNU toolchain): 7 passed; `cargo clippy` clean; parity battery vs. Python (heights, music MP3, 1080p video, PO Token, no orphan bgutil); manual maintainer test of all menu functions | Pass |
 | Arch Linux | `47201e2` (TUI panel + in-TUI progress, issue #6) | `cargo test`: 22 passed; `cargo clippy` clean; release build; pty-driven TUI smoke on a 200x50 terminal (panel centered at the expected coordinates with the brand RGB sequence; full lowest-resolution video download reaching the final menu with no raw yt-dlp lines in the stream; downloaded file probed at 634.6 s, then deleted; no orphaned bgutil server) | Pass for the TUI paths tested; the full Windows parity battery was not rerun on Arch |
+| Arch Linux | `1a76bed` (progress-screen fix, issue #7) | `cargo test`: 25 passed, including a `TestBackend` render regression test (single status occurrence, gauge margin); `cargo clippy` clean; release build; pty launch/exit smoke | Pass; maintainer screenshot recheck still pending |
 
 Windows-source compilation of the new code was not verified in this
 session: `cargo check --target x86_64-pc-windows-msvc` fails on the Arch
