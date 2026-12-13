@@ -5,7 +5,7 @@
 //! deno, and bgutil-pot remain external processes exactly as today.
 //! See `rust/PILOT.md` for scope, deviations, and measured results.
 //!
-//! Interface selection: the full-screen TUI (`tui`) runs when stdin/stdout
+//! Interface selection: the compact TUI (`tui`) runs when stdin/stdout
 //! are terminals; otherwise — or with `--box` / `DOWNTUBE_UI=box` — the
 //! numbered-box menu (`cli` + `menu`) runs as fallback.
 

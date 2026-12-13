@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 
 use serde::Deserialize;
@@ -149,7 +149,7 @@ impl App {
         }
     }
 
-    /// Suppress backend console prints while a full-screen UI owns the
+    /// Suppress backend console prints while the TUI owns the
     /// terminal (the TUI re-enables them on exit for the box fallback).
     pub fn set_quiet(&mut self, quiet: bool) {
         self.cfg.quiet = quiet;
@@ -164,15 +164,22 @@ impl App {
     /// Runs one download with stdout/stderr piped, forwarding output lines
     /// (with `--progress --newline`, so progress arrives line by line) to
     /// `tx` instead of the terminal. The child pid is published in `pid`
-    /// so the caller can cancel the download.
+    /// so the caller can cancel the download; `cancelled` is also checked
+    /// after runtime initialization (which can take a while on first run)
+    /// and right after spawning, closing the window where a cancel lands
+    /// before any pid exists to kill.
     pub fn run_download_streaming(
         &mut self,
         kind: DownloadKind,
         link: &str,
         tx: mpsc::Sender<String>,
         pid: Arc<AtomicU32>,
+        cancelled: Arc<AtomicBool>,
     ) -> Result<(), String> {
         self.ensure_runtime_string()?;
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("Download cancelado.".to_string());
+        }
         let mut args = kind.args(&self.cfg);
         args.push("--progress".to_string());
         args.push("--newline".to_string());
@@ -185,6 +192,12 @@ impl App {
             .spawn()
             .map_err(|e| format!("Erro ao executar o yt-dlp: {e}"))?;
         pid.store(child.id(), Ordering::SeqCst);
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            pid.store(0, Ordering::SeqCst);
+            return Err("Download cancelado.".to_string());
+        }
         let stderr_tx = tx.clone();
         let stderr_reader = child.stderr.take().map(|stderr| {
             std::thread::spawn(move || {

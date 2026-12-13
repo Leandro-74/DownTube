@@ -73,12 +73,15 @@ Measured on this machine; Arch Linux remains unverified.
 
 ## TUI prototype (issue #5, initial structure on `beta`)
 
-An initial full-screen TUI (`rust/src/tui.rs`, ratatui + crossterm) sits on
-top of the same backend (`fetch_heights` / `run_download` in `cli.rs`):
+The TUI (`rust/src/tui.rs`, ratatui + crossterm; initially full-screen,
+a compact centered panel since issue #6) sits on top of the same backend
+(`fetch_heights` / `run_download_streaming` in `cli.rs`):
 
 - Screens: main menu, link input (typing and paste), resolution list,
   message, and post-download final menu. Arrow keys or `k`/`j` navigate,
-  Enter confirms, Esc goes back, Ctrl+C exits from anywhere.
+  Enter confirms, Esc goes back. Ctrl+C exits from anywhere, except on
+  the busy screens (height fetching, downloading), where it cancels the
+  operation; pressed again, it force-quits.
 - Downloads and height fetching run on a worker thread while the panel
   stays up: yt-dlp output is piped back line by line and shown only as a
   spinner / progress bar with a short status (plus the last `ERROR:` line
@@ -88,14 +91,17 @@ top of the same backend (`fetch_heights` / `run_download` in `cli.rs`):
 - Fallback: without a TTY on stdin/stdout, with `--box`, with
   `DOWNTUBE_UI=box`, or if TUI initialization fails, the numbered-box menu
   runs instead.
-- The state machine is unit-tested without a terminal (16 tests suite-wide
-  passing, including TUI transitions); interactive behavior awaits the
-  maintainer's manual test on Windows.
+- The state machine is unit-tested without a terminal (28 tests
+  suite-wide passing, including TUI transitions and `TestBackend`
+  render regressions); interactive behavior was spot-checked by the
+  maintainer from Arch Linux screenshots (issues #6–#8) and awaits a
+  Windows manual retest before the merge (see issue #5).
 
-Known initial gaps: no mouse support. (The loading indicator and
-in-TUI progress gaps from the initial structure were closed by issue
-#6 below; cancelling a height fetch still exits the app via Ctrl+C
-instead of interrupting just the fetch.)
+Known gaps: no mouse support; a height fetch already in flight still
+finishes its metadata call before a cancel takes effect (the result
+is then discarded). (The loading indicator, in-TUI progress, and
+fetch-cancel gaps from the initial structure were closed by issues
+#6 and #9 below.)
 
 Manual-test fix (2026-12-11): PT-BR AltGr characters (`/`, `?`) were being
 swallowed because AltGr arrives as Ctrl+Alt and the text-input guard
@@ -133,7 +139,11 @@ occurrence and the gauge margin. A second follow-up (issue #8) moved
 the screen titles off the panel's top border line into their own row
 inside the panel (all screens; the link field dropped its block
 title), with a render test asserting the title row sits below the
-border row.
+border row. Pre-merge review (issue #9): Ctrl+C during runtime
+initialization (before a download child exists to kill) is now honored
+via a shared cancel flag checked before spawning, Ctrl+C on the
+loading screen cancels the fetch instead of exiting the app, a second
+Ctrl+C force-quits, and the gauge label is white bold on brand red.
 
 ## Go / no-go criteria (issue #2)
 

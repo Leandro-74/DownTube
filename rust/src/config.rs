@@ -28,7 +28,7 @@ pub struct Config {
     pub stamp: PathBuf,
     pub music_dir: PathBuf,
     pub video_dir: PathBuf,
-    /// Suppress console prints while a full-screen UI owns the terminal.
+    /// Suppress console prints while the TUI owns the terminal.
     pub quiet: bool,
 }
 

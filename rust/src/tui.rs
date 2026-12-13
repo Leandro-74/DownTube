@@ -11,7 +11,7 @@ use std::io::{self, Stdout};
 use std::panic;
 #[cfg(windows)]
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
@@ -43,6 +43,7 @@ const NAV_HELP: &str = "↑/↓ navegar · Enter confirmar · Esc voltar · Ctrl
 const LINK_HELP: &str = "Enter confirmar · Esc voltar · Ctrl+C sair";
 const MESSAGE_HELP: &str = "Enter continuar · Esc voltar · Ctrl+C sair";
 const PROGRESS_HELP: &str = "Ctrl+C cancelar download";
+const LOADING_HELP: &str = "Ctrl+C cancelar busca";
 /// Brand red.
 const BRAND: Color = Color::Rgb(0xbf, 0x00, 0x00);
 /// Desired panel width; smaller terminals get the full width.
@@ -118,6 +119,7 @@ pub(crate) enum Screen {
     },
     /// Fetching video heights on the worker thread (spinner only).
     Loading {
+        status: String,
         tick: u64,
     },
     /// Download in progress on the worker thread: short status derived
@@ -178,7 +180,7 @@ impl UiState {
             && key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl_c {
             return match self.screen {
-                Screen::Progress { .. } => Effect::CancelDownload,
+                Screen::Progress { .. } | Screen::Loading { .. } => Effect::CancelDownload,
                 _ => Effect::Exit,
             };
         }
@@ -407,7 +409,7 @@ impl UiState {
     /// Advance the spinner on busy screens.
     pub(crate) fn tick(&mut self) {
         match &mut self.screen {
-            Screen::Loading { tick } | Screen::Progress { tick, .. } => *tick += 1,
+            Screen::Loading { tick, .. } | Screen::Progress { tick, .. } => *tick += 1,
             _ => {}
         }
     }
@@ -519,14 +521,15 @@ enum WorkerResult {
 
 struct BusyWorker {
     pid: Arc<AtomicU32>,
-    lines: mpsc::Receiver<String>,
+    /// Set on cancel; the download worker checks it before spawning.
+    cancel_flag: Arc<AtomicBool>,
+    /// Download output lines; `None` for height fetches (no line stream).
+    lines: Option<mpsc::Receiver<String>>,
     done: mpsc::Receiver<(App, WorkerResult)>,
     cancelled: bool,
 }
 
 fn spawn_fetch(app: App, link: String) -> BusyWorker {
-    let (line_tx, lines) = mpsc::channel();
-    drop(line_tx);
     let (done_tx, done) = mpsc::channel();
     std::thread::spawn(move || {
         let mut app = app;
@@ -535,7 +538,8 @@ fn spawn_fetch(app: App, link: String) -> BusyWorker {
     });
     BusyWorker {
         pid: Arc::new(AtomicU32::new(0)),
-        lines,
+        cancel_flag: Arc::new(AtomicBool::new(false)),
+        lines: None,
         done,
         cancelled: false,
     }
@@ -546,14 +550,18 @@ fn spawn_download(app: App, kind: DownloadKind, link: String) -> BusyWorker {
     let (done_tx, done) = mpsc::channel();
     let pid = Arc::new(AtomicU32::new(0));
     let pid_for_worker = pid.clone();
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let flag_for_worker = cancel_flag.clone();
     std::thread::spawn(move || {
         let mut app = app;
-        let result = app.run_download_streaming(kind, &link, line_tx, pid_for_worker);
+        let result =
+            app.run_download_streaming(kind, &link, line_tx, pid_for_worker, flag_for_worker);
         let _ = done_tx.send((app, WorkerResult::Download(result)));
     });
     BusyWorker {
         pid,
-        lines,
+        cancel_flag,
+        lines: Some(lines),
         done,
         cancelled: false,
     }
@@ -604,26 +612,43 @@ pub fn run(app: &mut App) -> Result<(), String> {
                     if key.kind == KeyEventKind::Press
                         && state.handle_key(key) == Effect::CancelDownload
                     {
-                        busy.cancelled = true;
                         let pid = busy.pid.load(Ordering::SeqCst);
                         if pid > 0 {
                             kill_pid(pid);
                         }
-                        if let Screen::Progress { status, .. } = &mut state.screen {
-                            *status = "Cancelando…".to_string();
+                        if busy.cancelled {
+                            // Second Ctrl+C: stop waiting and exit. The
+                            // worker thread is detached and its late
+                            // result is dropped with the process.
+                            break;
+                        }
+                        busy.cancelled = true;
+                        busy.cancel_flag.store(true, Ordering::SeqCst);
+                        match &mut state.screen {
+                            Screen::Progress { status, .. }
+                            | Screen::Loading { status, .. } => {
+                                *status = "Cancelando…".to_string();
+                            }
+                            _ => {}
                         }
                     }
                 }
             }
             state.tick();
-            while let Ok(line) = busy.lines.try_recv() {
-                state.apply_download_line(&line);
+            if let Some(lines) = &busy.lines {
+                while let Ok(line) = lines.try_recv() {
+                    state.apply_download_line(&line);
+                }
             }
             if let Ok((returned, result)) = busy.done.try_recv() {
                 let cancelled = busy.cancelled;
                 owned = Some(returned);
                 worker = None;
                 state.screen = match result {
+                    WorkerResult::Heights { .. } if cancelled => Screen::Message {
+                        text: "Busca cancelada.".to_string(),
+                        action: MessageAction::BackToLink(LinkKind::Video),
+                    },
                     WorkerResult::Heights { link, result } => match result {
                         Err(msg) => Screen::Message {
                             text: msg,
@@ -694,7 +719,10 @@ pub fn run(app: &mut App) -> Result<(), String> {
             Effect::None | Effect::CancelDownload => {}
             Effect::Exit => break,
             Effect::FetchHeights { link } => {
-                state.screen = Screen::Loading { tick: 0 };
+                state.screen = Screen::Loading {
+                    status: "Obtendo informações do vídeo…".to_string(),
+                    tick: 0,
+                };
                 let taken = owned.take().expect("app is idle outside the worker");
                 worker = Some(spawn_fetch(taken, link));
             }
@@ -729,7 +757,7 @@ fn help_text(screen: &Screen) -> &'static str {
         Screen::Link { .. } => LINK_HELP,
         Screen::Message { .. } => MESSAGE_HELP,
         Screen::Progress { .. } => PROGRESS_HELP,
-        Screen::Loading { .. } => "Ctrl+C sair",
+        Screen::Loading { .. } => LOADING_HELP,
         _ => NAV_HELP,
     }
 }
@@ -903,14 +931,15 @@ fn draw(frame: &mut Frame, state: &UiState) {
                 inner,
             );
         }
-        Screen::Loading { tick } => {
+        Screen::Loading { status, tick } => {
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
                     Span::styled(
                         spinner_frame(*tick),
                         Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
                     ),
-                    Span::raw(" Obtendo informações do vídeo…"),
+                    Span::raw(" "),
+                    Span::raw(status.as_str()),
                 ])),
                 inner,
             );
@@ -957,7 +986,14 @@ fn draw(frame: &mut Frame, state: &UiState) {
                     Gauge::default()
                         .gauge_style(Style::default().fg(BRAND).bg(Color::DarkGray))
                         .percent(*p)
-                        .label(format!("{p}%")),
+                        // White on brand red: the default label style
+                        // renders dark grey on red, hard to read.
+                        .label(Span::styled(
+                            format!("{p}%"),
+                            Style::default()
+                                .fg(Color::White)
+                                .add_modifier(Modifier::BOLD),
+                        )),
                     rows[2],
                 );
             }
@@ -1481,6 +1517,21 @@ mod tests {
         let last = gauge_line[..gauge_line.rfind('█').unwrap()].chars().count();
         assert!(first >= 3, "gauge starts too close to border: {first}");
         assert!(last <= 60, "gauge ends too close to border: {last}");
+        // Regression: the label rendered dark grey on red.
+        let label_fg = (0..20u16)
+            .flat_map(|y| (0..64u16).map(move |x| (x, y)))
+            .find(|(x, y)| buffer[(*x, *y)].symbol() == "%")
+            .map(|(x, y)| buffer[(x, y)].fg);
+        assert_eq!(label_fg, Some(Color::White));
+    }
+
+    #[test]
+    fn loading_ctrl_c_cancels_instead_of_exiting() {
+        let mut state = at(Screen::Loading {
+            status: "Obtendo informações do vídeo…".to_string(),
+            tick: 0,
+        });
+        assert_eq!(state.handle_key(ctrl_c()), Effect::CancelDownload);
     }
 
     #[test]
@@ -1509,5 +1560,29 @@ mod tests {
         let d_col = line[..line.find('D').unwrap()].chars().count();
         let border_col = line[..line.find('│').unwrap()].chars().count();
         assert!(d_col >= border_col + 2, "title too close to left border: {d_col}");
+    }
+
+    #[test]
+    fn heights_selection_stays_visible_on_small_terminal() {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let mut terminal = Terminal::new(TestBackend::new(64, 12)).unwrap();
+        let heights = vec![144, 240, 360, 480, 720, 1080, 1440, 2160, 4320];
+        let last = heights.len() - 1;
+        let state = at(Screen::Heights {
+            link: "v".to_string(),
+            heights: heights.clone(),
+            selected: last,
+        });
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let text: String = (0..12u16)
+            .flat_map(|y| (0..64u16).map(move |x| (y, x)))
+            .map(|(y, x)| buffer[(x, y)].symbol().to_string())
+            .collect();
+        assert!(
+            text.contains("4320p"),
+            "selected height not visible:\n{text}"
+        );
     }
 }
