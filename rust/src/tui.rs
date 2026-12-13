@@ -47,7 +47,9 @@ const PROGRESS_HELP: &str = "Ctrl+C cancelar download";
 const BRAND: Color = Color::Rgb(0xbf, 0x00, 0x00);
 /// Desired panel width; smaller terminals get the full width.
 const PANEL_WIDTH: u16 = 64;
-const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/// ASCII spinner: braille frames render as near-invisible dots in some
+/// terminal fonts, plain ASCII renders everywhere.
+const SPINNER_FRAMES: [&str; 4] = ["|", "/", "-", "\\"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinkKind {
@@ -394,10 +396,10 @@ impl UiState {
                 *percent = Some(p);
             }
             if let Some(s) = status_from_line(line) {
-                *status = s;
+                *status = sanitize_display(&s);
             }
             if let Some(e) = line.strip_prefix("ERROR:") {
-                *last_error = Some(e.trim().to_string());
+                *last_error = Some(sanitize_display(e.trim()));
             }
         }
     }
@@ -449,6 +451,28 @@ fn status_from_line(line: &str) -> Option<String> {
 
 fn spinner_frame(tick: u64) -> &'static str {
     SPINNER_FRAMES[(tick % SPINNER_FRAMES.len() as u64) as usize]
+}
+
+/// Replace characters outside printable ASCII / Latin-1 (plus a few common
+/// punctuation marks) with a single '?' per run. Media titles routinely
+/// contain glyphs a given terminal font lacks, which render as tofu
+/// rectangles; '?' keeps the line readable in every font.
+fn sanitize_display(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut replaced = false;
+    for c in text.chars() {
+        let supported = (' '..='~').contains(&c)
+            || ('\u{a0}'..='\u{ff}').contains(&c)
+            || matches!(c, '…' | '—' | '–' | '·');
+        if supported {
+            out.push(c);
+            replaced = false;
+        } else if !replaced {
+            out.push('?');
+            replaced = true;
+        }
+    }
+    out
 }
 
 /// Best-effort terminal restore: normal screen, raw mode off, cursor shown.
@@ -886,36 +910,45 @@ fn draw(frame: &mut Frame, state: &UiState) {
             tick,
             ..
         } => {
+            // Inset by 2 columns so neither the status nor the gauge bar
+            // touches the panel borders.
+            let inset = Rect {
+                x: inner.x.saturating_add(2),
+                y: inner.y,
+                width: inner.width.saturating_sub(4),
+                height: inner.height,
+            };
+            let content = if inset.width > 0 { inset } else { inner };
             let rows = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Length(2), Constraint::Length(1)])
-                .split(inner);
+                .constraints([
+                    Constraint::Length(2),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                ])
+                .split(content);
+            // Single status line: spinner prefix + status (which already
+            // reads "Baixando…" until yt-dlp reports a destination).
             frame.render_widget(
-                Paragraph::new(status.as_str()).wrap(Wrap { trim: true }),
+                Paragraph::new(Line::from(vec![
+                    Span::styled(
+                        spinner_frame(*tick),
+                        Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" "),
+                    Span::raw(status.as_str()),
+                ]))
+                .wrap(Wrap { trim: true }),
                 rows[0],
             );
-            match percent {
-                Some(p) => {
-                    frame.render_widget(
-                        Gauge::default()
-                            .gauge_style(Style::default().fg(BRAND).bg(Color::DarkGray))
-                            .percent(*p)
-                            .label(format!("{p}%")),
-                        rows[1],
-                    );
-                }
-                None => {
-                    frame.render_widget(
-                        Paragraph::new(Line::from(vec![
-                            Span::styled(
-                                spinner_frame(*tick),
-                                Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
-                            ),
-                            Span::raw(" Baixando…"),
-                        ])),
-                        rows[1],
-                    );
-                }
+            if let Some(p) = percent {
+                frame.render_widget(
+                    Gauge::default()
+                        .gauge_style(Style::default().fg(BRAND).bg(Color::DarkGray))
+                        .percent(*p)
+                        .label(format!("{p}%")),
+                    rows[2],
+                );
             }
         }
     }
@@ -1385,5 +1418,57 @@ mod tests {
         assert_eq!((small.width, small.height), (40, 8));
         // Main-menu panel is compact, not full-screen.
         assert!(panel_height(&Screen::Main { selected: 0 }, PANEL_WIDTH) < 50);
+    }
+
+    #[test]
+    fn sanitize_display_keeps_latin1_and_collapses_unsupported_runs() {
+        assert_eq!(sanitize_display("Música.mp3"), "Música.mp3");
+        assert_eq!(sanitize_display("Baixando…"), "Baixando…");
+        // CJK / emoji / symbols a terminal font may lack become one '?'.
+        assert_eq!(sanitize_display("♪「Lupin」x.mp3"), "?Lupin?x.mp3");
+        assert_eq!(sanitize_display("a🎵🎵b"), "a?b");
+    }
+
+    #[test]
+    fn spinner_frames_are_plain_ascii() {
+        assert!(SPINNER_FRAMES.iter().all(|f| f.is_ascii()));
+    }
+
+    #[test]
+    fn progress_draw_has_one_status_and_gauge_margin() {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let mut terminal = Terminal::new(TestBackend::new(64, 20)).unwrap();
+        let state = at(Screen::Progress {
+            kind: LinkKind::Music,
+            link: "x".to_string(),
+            status: "Baixando…".to_string(),
+            percent: Some(100),
+            tick: 0,
+            last_error: None,
+        });
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let mut lines: Vec<String> = Vec::new();
+        for y in 0..20u16 {
+            let mut line = String::new();
+            for x in 0..64u16 {
+                line.push_str(buffer[(x, y)].symbol());
+            }
+            lines.push(line);
+        }
+        let text = lines.join("\n");
+        // Regression: the status text appeared twice (status + spinner
+        // line). The title legitimately contains "Baixando" without the
+        // ellipsis, so count the status string itself.
+        assert_eq!(text.matches("Baixando…").count(), 1);
+        // Regression: the gauge touched both borders. Its filled cells
+        // must start >=2 columns after the left border (x=0) and end
+        // >=2 columns before the right border (x=63).
+        let gauge_line = lines.iter().find(|l| l.contains("100%")).unwrap();
+        let first = gauge_line[..gauge_line.find('█').unwrap()].chars().count();
+        let last = gauge_line[..gauge_line.rfind('█').unwrap()].chars().count();
+        assert!(first >= 3, "gauge starts too close to border: {first}");
+        assert!(last <= 60, "gauge ends too close to border: {last}");
     }
 }

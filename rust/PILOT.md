@@ -120,6 +120,16 @@ run (200x50 terminal): panel centered at the expected coordinates with
 the brand RGB sequence, a full lowest-resolution download reaching the
 final menu with no raw yt-dlp lines in the stream, the downloaded file
 probed at 634.6 s (then deleted), and no orphaned bgutil server.
+Follow-up fix (issue #7, from maintainer screenshots): the progress
+screen duplicated "Baixando…" (status line plus spinner line), media
+titles with glyphs outside the terminal font rendered as tofu
+rectangles, and the gauge touched both panel borders. The status is
+now a single spinner-prefixed line, the spinner uses plain ASCII
+frames, display text is sanitized to printable ASCII/Latin-1 with
+unsupported runs collapsed to one `?`, and the progress content is
+inset 2 columns from the borders. Regression tests render the
+progress screen into a ratatui `TestBackend` and assert one status
+occurrence and the gauge margin.
 
 ## Go / no-go criteria (issue #2)
 
