@@ -756,7 +756,7 @@ fn wrapped_lines(text: &str, width: u16) -> u16 {
         .sum()
 }
 
-/// Panel height per screen: content rows + borders + help line.
+/// Panel height per screen: content rows + borders + title row + help line.
 fn panel_height(screen: &Screen, panel_width: u16) -> u16 {
     let inner_width = panel_width.saturating_sub(2).max(1);
     let content: u16 = match screen {
@@ -771,7 +771,7 @@ fn panel_height(screen: &Screen, panel_width: u16) -> u16 {
         Screen::Loading { .. } => 3,
         Screen::Progress { .. } => 5,
     };
-    content + 3
+    content + 4
 }
 
 fn render_list(frame: &mut Frame, area: Rect, items: Vec<ListItem<'static>>, selected: usize) {
@@ -806,19 +806,29 @@ fn draw(frame: &mut Frame, state: &UiState) {
     };
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(BRAND))
-        .title(Line::from(Span::styled(
-            title,
-            Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
-        )));
+        .border_style(Style::default().fg(BRAND));
     let inner_all = block.inner(area);
     frame.render_widget(block, area);
+    // Title on its own row inside the panel, below the top border, so
+    // the border line never runs through the title text.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(0), Constraint::Length(1)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
         .split(inner_all);
-    let inner = chunks[0];
-    let footer_area = chunks[1];
+    let title_area = chunks[0];
+    let inner = chunks[1];
+    let footer_area = chunks[2];
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!(" {title}"),
+            Style::default().fg(BRAND).add_modifier(Modifier::BOLD),
+        ))),
+        title_area,
+    );
 
     match &state.screen {
         Screen::Main { selected } => {
@@ -858,10 +868,11 @@ fn draw(frame: &mut Frame, state: &UiState) {
                 .wrap(Wrap { trim: true }),
                 rows[0],
             );
+            // No block title here either: it would sit on the field's
+            // border line. The instructions above already name the field.
             let field_block = Block::default()
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(BRAND))
-                .title("Link");
+                .border_style(Style::default().fg(BRAND));
             let field_inner = field_block.inner(rows[1]);
             frame.render_widget(field_block, rows[1]);
             if field_inner.width > 0 && field_inner.height > 0 {
@@ -1470,5 +1481,33 @@ mod tests {
         let last = gauge_line[..gauge_line.rfind('█').unwrap()].chars().count();
         assert!(first >= 3, "gauge starts too close to border: {first}");
         assert!(last <= 60, "gauge ends too close to border: {last}");
+    }
+
+    #[test]
+    fn title_sits_inside_panel_below_the_border_line() {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let mut terminal = Terminal::new(TestBackend::new(64, 20)).unwrap();
+        let state = at(Screen::Link {
+            kind: LinkKind::Music,
+            input: String::new(),
+        });
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let row_text = |y: u16| {
+            (0..64u16).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>()
+        };
+        let border_row = (0..20u16).find(|y| row_text(*y).contains('┌')).unwrap();
+        let title_row = (0..20u16)
+            .find(|y| row_text(*y).contains("DownTube - Baixar Música"))
+            .expect("title rendered");
+        // Regression: the title was drawn on the border row itself.
+        assert_eq!(title_row, border_row + 1);
+        assert!(!row_text(border_row).contains("DownTube"));
+        // And it does not touch the left border either (border + space).
+        let line = row_text(title_row);
+        let d_col = line[..line.find('D').unwrap()].chars().count();
+        let border_col = line[..line.find('│').unwrap()].chars().count();
+        assert!(d_col >= border_col + 2, "title too close to left border: {d_col}");
     }
 }

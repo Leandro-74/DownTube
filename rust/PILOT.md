@@ -129,7 +129,11 @@ frames, display text is sanitized to printable ASCII/Latin-1 with
 unsupported runs collapsed to one `?`, and the progress content is
 inset 2 columns from the borders. Regression tests render the
 progress screen into a ratatui `TestBackend` and assert one status
-occurrence and the gauge margin.
+occurrence and the gauge margin. A second follow-up (issue #8) moved
+the screen titles off the panel's top border line into their own row
+inside the panel (all screens; the link field dropped its block
+title), with a render test asserting the title row sits below the
+border row.
 
 ## Go / no-go criteria (issue #2)
 
