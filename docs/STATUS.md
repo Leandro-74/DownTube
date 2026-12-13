@@ -30,6 +30,7 @@ Last updated: 2026-12-11
 | Arch Linux | `47201e2` (TUI panel + in-TUI progress, issue #6) | `cargo test`: 22 passed; `cargo clippy` clean; release build; pty-driven TUI smoke on a 200x50 terminal (panel centered at the expected coordinates with the brand RGB sequence; full lowest-resolution video download reaching the final menu with no raw yt-dlp lines in the stream; downloaded file probed at 634.6 s, then deleted; no orphaned bgutil server) | Pass for the TUI paths tested; the full Windows parity battery was not rerun on Arch |
 | Arch Linux | `1a76bed` (progress-screen fix, issue #7) | `cargo test`: 25 passed, including a `TestBackend` render regression test (single status occurrence, gauge margin); `cargo clippy` clean; release build; pty launch/exit smoke | Pass; maintainer screenshot recheck still pending |
 | Arch Linux | `95e228d` (titles inside the panel, issue #8) | `cargo test`: 26 passed, including a `TestBackend` render regression test (title row below the border row); `cargo clippy` clean; release build; pty smoke showing the title one row below the top border | Pass; maintainer screenshot recheck still pending |
+| Arch Linux | `c7ef8ed` (pre-merge review, issue #9) | `cargo test`: 28 passed (incl. heights-list scrolling on a small terminal, loading-screen cancel routing, gauge label style); `cargo clippy` clean; release build; pty smokes: launch/exit, non-TTY box fallback (pipe `0` exits 0), full download to the final menu, and Ctrl+C during height fetching showing "Busca cancelada." | Pass for the paths tested; Windows compile/manual retest still pending |
 
 Windows-source compilation of the new code was not verified in this
 session: `cargo check --target x86_64-pc-windows-msvc` fails on the Arch
@@ -37,14 +38,16 @@ host before reaching this crate (`cc-rs` cannot find `lib.exe`).
 
 ## Work in progress
 
-- On `beta`: the TUI prototype (issue #5), now with the compact panel and
-  in-TUI progress (issue #6), awaiting the maintainer's visual/manual
-  test (including on Windows) before it can merge to `main`.
+- On `beta`: the TUI prototype (issue #5) with the compact panel,
+  in-TUI progress, and the polish from issues #6–#9 is review-complete
+  and awaiting only the maintainer's Windows compile/manual retest
+  before it can merge to `main`.
 
 ## Next steps
 
-- Issue #5: maintainer manual test of the TUI on Windows; merge `beta`
-  into `main` once the prototype criteria pass.
+- Issue #5: maintainer Windows compile + manual test of the TUI
+  (the one remaining criterion); merge `beta` into `main` once it
+  passes, then close #5.
 - Issue #4: switch release builds to the Rust wrapper (payload decision,
   MSVC CI build, Arch package, Linux verification), then remove Python.
 - Issue #3: apply the startup quick wins to the Python implementation if
@@ -64,5 +67,7 @@ host before reaching this crate (`cc-rs` cannot find `lib.exe`).
   (issue #4).
 - The Rust pilot skips the Windows console resize (`console.py` parity)
   and menu centering padding; see `rust/PILOT.md`.
-- Cancelling a height fetch with Ctrl+C exits the app instead of
-  interrupting only the fetch (downloads cancel cleanly).
+- A height fetch already in flight finishes its metadata call before
+  a cancel takes effect (the result is discarded). The new Windows-only
+  code paths (`taskkill` cancel, AltGr typing) still await a Windows
+  retest.
