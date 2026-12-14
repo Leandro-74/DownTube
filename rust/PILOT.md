@@ -168,9 +168,10 @@ failure on the same broken pipe. Streaming now reads raw bytes
 (`read_until(b'\n')`) and decodes lossily, draining to EOF even if the
 receiver is gone; regression tests cover decoding past the bad line
 (30 tests passing, MSVC). A harness against the same video confirms the
-download itself now completes (100%); mp3 conversion still needs
-`ffmpeg` in the binary directory, which this Windows dev layout does not
-have. The interactive TUI retest on Windows is still pending.
+download itself now completes (100%); with the helpers populated in
+`src/downtube` (gitignored, as CI does), mp3 conversion was verified
+end-to-end (exit 0; ffprobe: mp3, 288.0 s) via the harness and box mode.
+The interactive TUI retest on Windows is still pending.
 
 ## Go / no-go criteria (issue #2)
 
