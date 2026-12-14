@@ -88,6 +88,42 @@ fn parse_heights(json_text: &str) -> Option<Vec<i64>> {
     Some(heights.into_iter().collect())
 }
 
+/// Decodes one raw output line lossily, stripping the trailing CR/LF.
+///
+/// yt-dlp on Windows writes piped output in the locale codepage (cp1252),
+/// so accented characters arrive as single bytes such as `0xE1` — invalid
+/// UTF-8. `BufRead::lines()` (which validates UTF-8) errors on those lines;
+/// breaking out of the read loop then drops the reader, closes the pipe,
+/// and yt-dlp's next write fails with `[Errno 22] Invalid argument` plus a
+/// CPython shutdown-flush failure (exit code 120, issue #10).
+fn lossy_line(bytes: &[u8]) -> String {
+    let end = bytes
+        .iter()
+        .rposition(|b| *b != b'\n' && *b != b'\r')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+/// Forwards lines from a child process output stream to `tx` until EOF,
+/// decoding each line lossily (see [`lossy_line`]). A failed send (the TUI
+/// receiver is gone, e.g. after a force-quit) does not stop the draining:
+/// the child must never be left writing to a closed pipe.
+fn forward_lossy_lines<R: BufRead>(reader: R, tx: mpsc::Sender<String>) {
+    let mut reader = reader;
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {
+                let _ = tx.send(lossy_line(&buf));
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 impl App {
     pub fn new() -> Self {
         App {
@@ -201,25 +237,11 @@ impl App {
         let stderr_tx = tx.clone();
         let stderr_reader = child.stderr.take().map(|stderr| {
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr).lines() {
-                    match line {
-                        Ok(line) => {
-                            if stderr_tx.send(line).is_err() {
-                                break;
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
+                forward_lossy_lines(BufReader::new(stderr), stderr_tx);
             })
         });
         if let Some(stdout) = child.stdout.take() {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
+            forward_lossy_lines(BufReader::new(stdout), tx);
         }
         let status = child.wait();
         pid.store(0, Ordering::SeqCst);
@@ -402,5 +424,40 @@ mod tests {
     #[test]
     fn parse_heights_rejects_garbage() {
         assert_eq!(parse_heights("not json"), None);
+    }
+
+    #[test]
+    fn lossy_line_decodes_cp1252_and_strips_crlf() {
+        // Valid UTF-8 text passes through untouched.
+        assert_eq!(
+            lossy_line("triste, louca ou má\r\n".as_bytes()),
+            "triste, louca ou má"
+        );
+        // cp1252 byte 0xE1 (á) is invalid UTF-8: replaced, not an error.
+        assert_eq!(
+            lossy_line(b"triste, louca ou m\xE1.webm\r\n"),
+            "triste, louca ou m\u{FFFD}.webm"
+        );
+        assert_eq!(lossy_line(b"\r\n"), "");
+        assert_eq!(lossy_line(b""), "");
+    }
+
+    #[test]
+    fn forward_lossy_lines_drains_past_invalid_utf8() {
+        // Regression test for issue #10: lines after the invalid-UTF-8 one
+        // must still be forwarded (before, the loop broke and closed the
+        // pipe, failing yt-dlp with Errno 22 / exit 120).
+        let input: &[u8] = b"one\ntriste, louca ou m\xE1.webm\nthree-no-newline";
+        let (tx, rx) = mpsc::channel();
+        forward_lossy_lines(std::io::Cursor::new(input), tx);
+        let got: Vec<String> = rx.iter().collect();
+        assert_eq!(
+            got,
+            vec![
+                "one".to_string(),
+                "triste, louca ou m\u{FFFD}.webm".to_string(),
+                "three-no-newline".to_string(),
+            ]
+        );
     }
 }
