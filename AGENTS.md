@@ -62,8 +62,11 @@ makepkg -si                          # install from the repository root
 downtube                             # installed launcher
 ```
 
-Rust wrapper (all systems; on this Windows machine the GNU toolchain is
-used because no MSVC linker is installed):
+Rust wrapper (all systems; on this Windows machine the MSVC toolchain is
+the rustup default now that the VS 2022 Build Tools C++ workload is
+installed — run cargo from an x64 Native Tools prompt or after
+`vcvars64.bat` so `cl.exe`/`link.exe` are on PATH. The GNU toolchain also
+works when a MinGW `gcc` is on PATH):
 
 ```bash
 cargo test --manifest-path rust/Cargo.toml

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-11
+Last updated: 2026-12-13
 
 ## Current state
 
@@ -31,23 +31,28 @@ Last updated: 2026-12-11
 | Arch Linux | `1a76bed` (progress-screen fix, issue #7) | `cargo test`: 25 passed, including a `TestBackend` render regression test (single status occurrence, gauge margin); `cargo clippy` clean; release build; pty launch/exit smoke | Pass; maintainer screenshot recheck still pending |
 | Arch Linux | `95e228d` (titles inside the panel, issue #8) | `cargo test`: 26 passed, including a `TestBackend` render regression test (title row below the border row); `cargo clippy` clean; release build; pty smoke showing the title one row below the top border | Pass; maintainer screenshot recheck still pending |
 | Arch Linux | `c7ef8ed` (pre-merge review, issue #9) | `cargo test`: 28 passed (incl. heights-list scrolling on a small terminal, loading-screen cancel routing, gauge label style); `cargo clippy` clean; release build; pty smokes: launch/exit, non-TTY box fallback (pipe `0` exits 0), full download to the final menu, and Ctrl+C during height fetching showing "Busca cancelada." | Pass for the paths tested; Windows compile/manual retest still pending |
+| Windows (session host) | `ab1d909` (beta, issue #10 fix: lossy streaming drain) | `cargo test` (MSVC toolchain): 30 passed, including cp1252/lossy regression tests; `cargo clippy --all-targets` clean; release build OK (alternate target dir — the running TUI binary locked the usual output); streaming harness against the reported video (`triste, louca ou má`): download completes at 100%, previously failed with Errno 22 / exit 120; only the ffmpeg postprocess step fails, as `ffmpeg` is absent from this dev layout | Pass (automated + harness); interactive TUI retest on Windows still pending |
 
-Windows-source compilation of the new code was not verified in this
-session: `cargo check --target x86_64-pc-windows-msvc` fails on the Arch
-host before reaching this crate (`cc-rs` cannot find `lib.exe`).
+Windows-source compilation of the new code was not verified in the Arch
+sessions above (`cargo check --target x86_64-pc-windows-msvc` fails on the
+Arch host before reaching this crate, `cc-rs` cannot find `lib.exe`); it
+was verified natively on Windows on 2026-12-13 (see the MSVC row above).
 
 ## Work in progress
 
 - On `beta`: the TUI prototype (issue #5) with the compact panel,
-  in-TUI progress, and the polish from issues #6–#9 is review-complete
-  and awaiting only the maintainer's Windows compile/manual retest
-  before it can merge to `main`.
+  in-TUI progress, the polish from issues #6–#9, and the issue #10
+  lossy-streaming fix is review-complete. Windows MSVC
+  compile/test/clippy were verified on 2026-12-13; only the maintainer's
+  interactive Windows manual retest remains before it can merge to
+  `main`.
 
 ## Next steps
 
-- Issue #5: maintainer Windows compile + manual test of the TUI
-  (the one remaining criterion); merge `beta` into `main` once it
-  passes, then close #5.
+- Issue #5: maintainer's interactive Windows manual test of the TUI
+  (compile/test already verified on Windows; the manual test is the one
+  remaining criterion); merge `beta` into `main` once it passes, then
+  close #5.
 - Issue #4: switch release builds to the Rust wrapper (payload decision,
   MSVC CI build, Arch package, Linux verification), then remove Python.
 - Issue #3: apply the startup quick wins to the Python implementation if

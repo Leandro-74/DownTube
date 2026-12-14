@@ -44,12 +44,23 @@ padding. Both are cosmetic.
 
 ## Build
 
-This development machine has no MSVC linker, so local builds use the
-installed GNU toolchain (with MinGW `gcc`):
+This development machine now has the VS 2022 Build Tools C++ workload and
+the MSVC toolchain is the rustup default, so local builds use MSVC. Run
+cargo from the "x64 Native Tools Command Prompt for VS 2022" (or after
+`vcvars64.bat`) so `cl.exe`/`link.exe` are on PATH:
+
+```powershell
+cargo test --manifest-path rust\Cargo.toml
+cargo build --release --manifest-path rust\Cargo.toml
+```
+
+The GNU toolchain (used previously, when no MSVC linker was installed)
+also works, provided a MinGW `gcc` is on PATH: the rustup `gnu` toolchain
+alone does not put a plain `gcc.exe` there, and `cc`-based dependencies
+(`ring`) fail with "gcc.exe não encontrado" otherwise:
 
 ```powershell
 cargo +stable-x86_64-pc-windows-gnu test --manifest-path rust\Cargo.toml
-cargo +stable-x86_64-pc-windows-gnu build --release --manifest-path rust\Cargo.toml
 ```
 
 On Arch Linux a plain `cargo build --release` applies. A future release
@@ -144,6 +155,22 @@ initialization (before a download child exists to kill) is now honored
 via a shared cancel flag checked before spawning, Ctrl+C on the
 loading screen cancels the fetch instead of exiting the app, a second
 Ctrl+C force-quits, and the gauge label is white bold on brand red.
+
+Windows manual-retest fix (2026-12-13, issue #10): downloading a video
+whose title contains non-ASCII characters (e.g. "triste, louca ou má")
+failed in the TUI with `Unable to download video: [Errno 22] Invalid
+argument` and yt-dlp exit code 120. With stdout piped, yt-dlp writes
+cp1252 bytes on Windows (`á` = `0xE1`, invalid UTF-8);
+`BufReader::lines()` errored on the `[download] Destination:` line, the
+read loop broke and dropped the reader (closing the pipe), and yt-dlp's
+next write failed with Errno 22 — the 120 is CPython's shutdown-flush
+failure on the same broken pipe. Streaming now reads raw bytes
+(`read_until(b'\n')`) and decodes lossily, draining to EOF even if the
+receiver is gone; regression tests cover decoding past the bad line
+(30 tests passing, MSVC). A harness against the same video confirms the
+download itself now completes (100%); mp3 conversion still needs
+`ffmpeg` in the binary directory, which this Windows dev layout does not
+have. The interactive TUI retest on Windows is still pending.
 
 ## Go / no-go criteria (issue #2)
 
