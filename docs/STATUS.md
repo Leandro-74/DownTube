@@ -4,7 +4,7 @@ Last updated: 2026-12-14
 
 ## Current state
 
-- Version 1.1.1. The shipping application is the Python standard-library CLI
+- Version 1.2.0. The shipping application is the Python standard-library CLI
   wrapper around the official yt-dlp binary (downloaded on first run,
   self-updated daily), with a vendored Python PO Token plugin and the Rust
   `bgutil-pot` server.
