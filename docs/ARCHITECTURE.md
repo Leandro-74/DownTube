@@ -30,6 +30,7 @@ numbered-box menu (`cli.rs` + `menu.rs`) runs instead.
 |---|---|
 | `src/main.rs` | Entry point; runs payload extraction/update check before the UI, selects TUI or box fallback, maps exit outcomes |
 | `src/cli.rs` | `App` backend: lazy runtime init, download actions, height listing, streaming yt-dlp output, box-menu loop |
+| `src/cleanup.rs` | Snapshot of the destination folder before a download and removal of intermediates (source streams, `.part`, `.fNNN.*`, `.temp.*`) created by a failed or cancelled run |
 | `src/menu.rs` | Numbered Unicode-box presentation and prompts for the fallback |
 | `src/tui.rs` | ratatui + crossterm compact centered panel, state machine, worker-thread progress/cancel |
 | `src/config.rs` | Binary/plugin resolution, cache and destination folders, yt-dlp download/update, bgutil-pot lifecycle, yt-dlp argument builders (including `--js-runtimes quickjs:<path>`) |
@@ -68,7 +69,10 @@ numbered-box menu (`cli.rs` + `menu.rs`) runs instead.
 5. In the TUI, downloads and height fetching run on worker threads while the
    panel stays up; yt-dlp output is piped and parsed into a spinner/progress
    bar. Ctrl+C cancels the running child or fetch. The box fallback inherits
-   the terminal.
+   the terminal. In both UIs a failed or cancelled download removes the
+   intermediate files it created in the destination folder (music folder
+   and its direct subfolders, or the video folder); finished MP3/MP4 files
+   and files that existed before the run are kept.
 6. On exit, the `BgutilGuard` terminates the bgutil-pot server (SIGTERM on
    Unix, kill on Windows; 3 s grace then hard kill).
 

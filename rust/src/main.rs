@@ -11,6 +11,7 @@
 //! are terminals; otherwise — or with `--box` / `DOWNTUBE_UI=box` — the
 //! numbered-box menu (`cli` + `menu`) runs as fallback.
 
+mod cleanup;
 mod cli;
 mod config;
 mod menu;

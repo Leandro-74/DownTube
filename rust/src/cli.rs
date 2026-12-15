@@ -11,6 +11,7 @@ use std::sync::{mpsc, Arc};
 
 use serde::Deserialize;
 
+use crate::cleanup;
 use crate::config::{ensure_ytdlp, start_bgutil, BgutilGuard, Config};
 use crate::menu;
 
@@ -30,6 +31,34 @@ impl DownloadKind {
             DownloadKind::Video(height) => cfg.args_video(height),
         }
     }
+
+    /// Destination root whose new intermediates are removed after a failed
+    /// or cancelled run (issue #12).
+    fn output_dir<'a>(&self, cfg: &'a Config) -> &'a std::path::Path {
+        match *self {
+            DownloadKind::Music | DownloadKind::Playlist => &cfg.music_dir,
+            DownloadKind::Video(_) => &cfg.video_dir,
+        }
+    }
+
+    /// MP3 targets: any downloaded source stream is an intermediate.
+    fn is_audio(&self) -> bool {
+        !matches!(self, DownloadKind::Video(_))
+    }
+}
+
+/// Runs a download and, when it fails, removes the intermediate files the
+/// run created in the destination folder (issue #12).
+fn with_cleanup<F>(kind: DownloadKind, cfg: &Config, run: F) -> Result<(), String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    let before = cleanup::snapshot(kind.output_dir(cfg));
+    let result = run();
+    if result.is_err() {
+        cleanup::remove_leftovers(&before, kind.is_audio());
+    }
+    result
 }
 
 pub struct App {
@@ -151,19 +180,21 @@ impl App {
     /// Box-menu execution: runs yt-dlp inheriting the terminal (raw log
     /// visible) and reports failures as messages instead of pausing for
     /// input. The TUI uses `run_download_streaming` instead.
-    pub fn executar_status(&self, args: &[String]) -> Result<(), String> {
-        match Command::new(&self.cfg.ytdlp).args(args).status() {
-            Ok(status) if status.success() => Ok(()),
-            Ok(status) => Err(format!(
-                "O download falhou (yt-dlp retornou código {}).",
-                status.code().unwrap_or(-1)
-            )),
-            Err(e) => Err(format!("Erro ao executar o yt-dlp: {e}")),
-        }
+    pub fn executar_status(&self, kind: DownloadKind, args: &[String]) -> Result<(), String> {
+        with_cleanup(kind, &self.cfg, || {
+            match Command::new(&self.cfg.ytdlp).args(args).status() {
+                Ok(status) if status.success() => Ok(()),
+                Ok(status) => Err(format!(
+                    "O download falhou (yt-dlp retornou código {}).",
+                    status.code().unwrap_or(-1)
+                )),
+                Err(e) => Err(format!("Erro ao executar o yt-dlp: {e}")),
+            }
+        })
     }
 
-    fn executar(&self, args: &[String]) -> bool {
-        match self.executar_status(args) {
+    fn executar(&self, kind: DownloadKind, args: &[String]) -> bool {
+        match self.executar_status(kind, args) {
             Ok(()) => true,
             Err(msg) => {
                 println!("\n{msg}");
@@ -219,8 +250,20 @@ impl App {
         args.push("--progress".to_string());
         args.push("--newline".to_string());
         args.push(link.to_string());
+        with_cleanup(kind, &self.cfg, || {
+            self.spawn_streaming(&args, tx, pid, cancelled)
+        })
+    }
+
+    fn spawn_streaming(
+        &self,
+        args: &[String],
+        tx: mpsc::Sender<String>,
+        pid: Arc<AtomicU32>,
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<(), String> {
         let mut child = Command::new(&self.cfg.ytdlp)
-            .args(&args)
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -272,10 +315,7 @@ impl App {
         }
     }
 
-    fn baixar_em_loop<F>(&mut self, tipo: &str, montar_args: F) -> Result<(), Outcome>
-    where
-        F: Fn(&Config) -> Vec<String>,
-    {
+    fn baixar_em_loop(&mut self, tipo: &str, kind: DownloadKind) -> Result<(), Outcome> {
         loop {
             limpar_tela();
             let link =
@@ -284,9 +324,9 @@ impl App {
                 return Ok(());
             }
             self.ensure_runtime()?;
-            let mut args = montar_args(&self.cfg);
+            let mut args = kind.args(&self.cfg);
             args.push(link);
-            if !self.executar(&args) {
+            if !self.executar(kind, &args) {
                 continue;
             }
             if !self.menu_final(tipo)? {
@@ -296,11 +336,11 @@ impl App {
     }
 
     fn acao_musica(&mut self) -> Result<(), Outcome> {
-        self.baixar_em_loop("Música", |cfg| cfg.args_music())
+        self.baixar_em_loop("Música", DownloadKind::Music)
     }
 
     fn acao_playlist(&mut self) -> Result<(), Outcome> {
-        self.baixar_em_loop("Playlist", |cfg| cfg.args_playlist())
+        self.baixar_em_loop("Playlist", DownloadKind::Playlist)
     }
 
     fn listar_alturas(&self, link: &str) -> Option<Vec<i64>> {
@@ -360,9 +400,10 @@ impl App {
             let altura = alturas[escolha - 1];
             limpar_tela();
             println!("Baixando em {altura}p...\n");
-            let mut args = self.cfg.args_video(altura);
+            let kind = DownloadKind::Video(altura);
+            let mut args = kind.args(&self.cfg);
             args.push(link);
-            if !self.executar(&args) {
+            if !self.executar(kind, &args) {
                 continue;
             }
             if !self.menu_final("Vídeo")? {

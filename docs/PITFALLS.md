@@ -62,6 +62,18 @@ only be selected if they carry the current asset names/variants: acoustid
 `v8.0-1` has no `audio-encode` asset, so testing an older FFmpeg stamp uses
 the `DOWNTUBE_FFMPEG_VERSION` env override instead of an old download tag.
 
+## Failed downloads are cleaned by folder snapshot, not by parsing paths
+
+yt-dlp keeps the downloaded source stream when post-processing fails (for
+example `.webm` when ffmpeg is missing), plus `.part` files on cancel and
+`.fNNN.*` streams when a merge fails (issue #12). Paths in yt-dlp output are
+unreliable (cp1252 piped output on Windows, inherited terminal in box mode),
+so `cleanup.rs` snapshots the destination folder (and its direct
+subfolders) before each run and, on failure, deletes only new files that
+look like intermediates. Keep the extension allow-list conservative: files
+that existed before the run, and finished MP3/MP4 files, must never be
+removed.
+
 ## Orphaned bgutil-pot can hold port 4416
 
 The wrapper normally terminates the server through its `BgutilGuard`

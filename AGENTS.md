@@ -7,7 +7,7 @@ documentation map.
 ## Stack
 
 - Rust implementation in `rust/` (single crate, edition 2021): `main.rs`,
-  `cli.rs`, `menu.rs`, `tui.rs`, `config.rs`, `payload.rs`, `update.rs`, plus
+  `cli.rs`, `cleanup.rs`, `menu.rs`, `tui.rs`, `config.rs`, `payload.rs`, `update.rs`, plus
   `build.rs`. The Python wrapper was removed when distribution moved to Rust
   (issue #4).
 - UI: ratatui + crossterm TUI by default, with a numbered-box fallback

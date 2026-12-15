@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Arch `PKGBUILD` now builds the Rust binary with `cargo build --release --locked`, drops the Python runtime dependency, and installs the vendored plugin from the repository.
 - Vendored PO Token plugin moved to `rust/plugins/yt-dlp-plugins/` (still loaded by yt-dlp via `--plugin-dirs`).
 
+### Fixed
+
+- A failed or cancelled download no longer leaves intermediate files behind: the downloaded source stream (for example `.webm` when the MP3 conversion fails), partial `.part` files, and unmerged `.fNNN.*` video/audio streams created by the run are removed.
+
 ### Removed
 
 - Python application wrapper (`main.py`, `cli.py`, `menu.py`, `console.py`, `config.py`), the Python `.exe` build via PyInstaller, and the Python launcher script.
