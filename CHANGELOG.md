@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Video downloads prefer H.264 (`avc1`) at the chosen height. YouTube also serves VP9 and AV1 inside MP4, and the previous `ext=mp4` selector could pick VP9, producing files that played audio-only in the default Windows player; heights without H.264 (above 1080p) still fall back to other codecs.
 - A failed or cancelled download no longer leaves intermediate files behind: the downloaded source stream (for example `.webm` when the MP3 conversion fails), partial `.part` files, and unmerged `.fNNN.*` video/audio streams created by the run are removed.
 
 ### Removed

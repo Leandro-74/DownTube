@@ -155,8 +155,12 @@ impl Config {
     pub fn args_video(&self, height: i64) -> Vec<String> {
         let mut args = self.args_base();
         args.push("-f".to_string());
+        // H.264 (avc1) first: YouTube also serves VP9 and AV1 inside MP4, so
+        // `ext=mp4` alone can pick a codec the default Windows player cannot
+        // decode (audio-only playback, issue #13). Heights without H.264
+        // (above 1080p) fall back to the other codecs.
         args.push(format!(
-            "bestvideo[height={height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height={height}]+bestaudio/best[height={height}]"
+            "bestvideo[height={height}][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height={height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height={height}]+bestaudio/best[height={height}]"
         ));
         args.extend(
             ["--merge-output-format", "mp4", "--no-playlist"]
@@ -547,11 +551,28 @@ mod tests {
         let args = cfg.args_video(720);
         let joined = args.join(" ");
         assert!(joined.contains(
-            "bestvideo[height=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height=720]+bestaudio/best[height=720]"
+            "bestvideo[height=720][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height=720]+bestaudio/best[height=720]"
         ));
         assert!(joined.contains("--merge-output-format mp4"));
         assert!(joined.contains("--no-playlist"));
         assert!(joined.contains("ejs:github"));
+    }
+
+    #[test]
+    fn args_video_prefers_h264_before_any_mp4_codec() {
+        // Regression test for issue #13: `ext=mp4` matched VP9 Premium
+        // streams, producing files that play audio-only on Windows.
+        let args = cfg_video_format(1080);
+        let avc = args.find("[vcodec^=avc1]").expect("H.264 preference missing");
+        let mp4 = args.find("[ext=mp4]").expect("mp4 fallback missing");
+        assert!(avc < mp4, "{args}");
+        assert!(args.starts_with("bestvideo[height=1080][vcodec^=avc1]"), "{args}");
+    }
+
+    fn cfg_video_format(height: i64) -> String {
+        let args = test_config().args_video(height);
+        let idx = args.iter().position(|a| a == "-f").unwrap();
+        args[idx + 1].clone()
     }
 
     #[test]

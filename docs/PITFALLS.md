@@ -62,6 +62,16 @@ only be selected if they carry the current asset names/variants: acoustid
 `v8.0-1` has no `audio-encode` asset, so testing an older FFmpeg stamp uses
 the `DOWNTUBE_FFMPEG_VERSION` env override instead of an old download tag.
 
+## `ext=mp4` does not mean H.264
+
+YouTube serves VP9 (for example format 616, "Premium", m3u8) and AV1
+(`av01`, 39x) inside MP4, not only H.264 (`avc1`). A selector such as
+`bestvideo[height=1080][ext=mp4]` picks the highest-bitrate MP4, which can
+be VP9; the default Windows player then plays only the audio when the VP9
+extension is not installed (issue #13). The video selector filters on
+`vcodec^=avc1` first. The bundled lightweight FFmpeg has no video decoders,
+so re-encoding is not an option; inspect codecs with `yt-dlp -F`.
+
 ## Failed downloads are cleaned by folder snapshot, not by parsing paths
 
 yt-dlp keeps the downloaded source stream when post-processing fails (for
