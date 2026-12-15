@@ -116,8 +116,10 @@ the old Python app did (cosmetic).
 - [x] Windows payload strategy decided and implemented: single
   self-contained executable with helpers and vendored plugin embedded
   (extracted on first run to the cache directory).
-- [x] Windows release build wired for Rust with MSVC in GitHub Actions
-  (workflow updated; tag/manual run to be verified on the next release).
+- [x] Windows release build wired for Rust with MSVC in GitHub Actions;
+  `workflow_dispatch` run 49437243813 on `main` passed tests, embedded
+  release build, and artifact upload (tag publishing still depends on the
+  matching CHANGELOG section).
 - [x] `PKGBUILD` switched to `cargo build --release --locked`, Python
   runtime dependency removed, vendored plugin installed from the repo.
 - [x] Python implementation, launcher, and PyInstaller workflow removed.

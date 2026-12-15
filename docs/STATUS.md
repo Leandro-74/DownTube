@@ -16,8 +16,9 @@ Last updated: 2026-12-14
 - Windows distribution: `build-windows.yml` now runs `cargo test` and builds
   the MSVC Rust executable with the helpers (`ffmpeg`, `ffprobe`, `deno`,
   `bgutil-pot`) and the vendored plugin embedded compressed, producing a
-  single self-contained `downtube.exe` (~145.5 MB). On first run the payload
-  is extracted to `<cache>/payload-<version>` (`~/.downtube/payload-1.2.0`).
+  single self-contained `downtube.exe` (~145.5 MB); verified by a manual
+  `workflow_dispatch` run on `main`. On first run the payload is extracted
+  to `<cache>/payload-<version>` (`~/.downtube/payload-1.2.0`).
 - Arch Linux distribution: `PKGBUILD` now builds the Rust binary with
   `cargo build --release --locked`, drops the Python runtime dependency, and
   installs the vendored plugin from the repository. **Arch build/runtime
@@ -34,7 +35,7 @@ Last updated: 2026-12-14
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
-| Windows (session host) | Rust-only migration (issue #4) | `cargo test` (MSVC): 31 passed, including payload extraction and cp1252/lossy regression tests; `cargo clippy --all-targets -- -D warnings`: clean; release build with `DOWNTUBE_PAYLOAD_DIR=rust\payload` OK: `rust/target/release/downtube.exe` 145,512,960 bytes; isolated-profile smoke (`--box`, stdin `0`) exited 0 and extracted `payload-1.2.0` with all helpers and plugin files under `.downtube` | Pass for Windows; Arch verification pending |
+| Windows (session host + GitHub Actions) | `646fd97` (Rust-only migration, issue #4) | Local: `cargo test` (MSVC) 31 passed, including payload extraction and cp1252/lossy regression tests; `cargo clippy --all-targets -- -D warnings` clean; release build with `DOWNTUBE_PAYLOAD_DIR=rust\payload` OK: `rust/target/release/downtube.exe` 145,512,960 bytes; isolated-profile smoke (`--box`, stdin `0`) exited 0 and extracted `payload-1.2.0` with all helpers and plugin files under `.downtube` (SHA-256 match against source payload/plugin). CI: `workflow_dispatch` run 49437243813 on `main` passed (tests, MSVC embedded release build, artifact upload) | Pass for Windows; Arch verification pending |
 | Windows (session host) | `5d3c265` (TUI, issues #5 and #10) | `cargo test`: 30 passed; `cargo clippy`: clean; release build; maintainer interactive TUI manual test (menu, link entry, resolution, post-download, non-ASCII title, Ctrl+C, no orphan bgutil) | Pass |
 | Arch Linux | `47201e2` / `1a76bed` / `95e228d` / `c7ef8ed` (TUI issues #6–#9) | `cargo test` (22–28 passed across commits); `cargo clippy` clean; release build; pty smokes (panel layout, full download to final menu, non-TTY box fallback, Ctrl+C cancel) | Pass for the paths tested; no full parity-battery record on Arch yet |
 
