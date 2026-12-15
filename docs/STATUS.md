@@ -4,12 +4,13 @@ Last updated: 2026-12-15
 
 ## Current state
 
-- Version 1.2.0 (unreleased revision beta for issue #11 on top of `main`).
-  The application is Rust-only (`rust/`, single crate): TUI by default with
+- Version 1.3.0 released on 2026-12-15 (tag `v1.3.0`, GitHub Release with
+  the Rust `downtube.exe`); `beta` was fast-forwarded into `main` and issues
+  #4 and #11 are closed. The application is Rust-only (`rust/`, single crate): TUI by default with
   the numbered-box fallback, lazy yt-dlp/bgutil initialization, bgutil
   readiness polling on `/ping`, and update stamp touched only after a
   successful `-U`.
-- Windows distribution migrated to lightweight tools (issue #11 on `beta`):
+- Windows distribution migrated to lightweight tools (issue #11):
   acoustid minimal FFmpeg audio-encode build (only `ffmpeg.exe`; no
   `ffprobe`), QuickJS-ng `qjs.exe` instead of Deno, and `bgutil-pot`. The
   embedded release executable is about **24.4 MB** vs 145,512,960 bytes
@@ -27,11 +28,10 @@ Last updated: 2026-12-15
   depends on `ffmpeg` and `quickjs-ng` (`/usr/bin/qjs`) instead of `deno`,
   and installs the vendored plugin and `bgutil-pot`. Verified on Arch under
   WSL2 (see below).
-- The Python wrapper was removed in issue #4 (merged to `main`); release
-  v1.2.0 on GitHub still carries the old Python-built asset, and the
-  `PKGBUILD` source points at tag `v$pkgver`, so the next release must bump
-  the version and tag for Arch users to get the Rust build.
-- Fixed on `beta` this session:
+- The Python wrapper was removed in issue #4. Release v1.2.0 still carries
+  the old Python-built asset; v1.3.0 is the first Rust release, and the
+  `PKGBUILD` (`pkgver=1.3.0`) now downloads the `v1.3.0` tag tarball.
+- Fixed in 1.3.0:
   - Issue #12: a failed or cancelled download removes the intermediates it
     created (source `.webm`/`.m4a` when MP3 conversion fails, `.part`,
     unmerged `.fNNN.*` streams) via a destination-folder snapshot
@@ -48,6 +48,7 @@ Last updated: 2026-12-15
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
+| Windows (session host + GitHub Actions) | `bb1c39e` (`main`, tag `v1.3.0`) | Local: `cargo test --locked` 41 passed, clippy clean after the version bump. CI run 49542445923 (tag push) passed: latest tools, tests, embedded build, CHANGELOG section, Release asset. Published `downtube.exe` (24,431,616 bytes) downloaded with `gh release download` and run from an isolated profile: extracted `payload-1.3.0` with ffmpeg `v8.1.2-1`, qjs `v0.18.0`, bgutil `v0.8.1`; box-mode 1080p download selected 137+140 and merged the MP4 | Pass |
 | Arch Linux (WSL2, kernel 6.6.87.2, after `pacman -Syu`; rust 1.100.1, quickjs-ng 0.18.0, ffmpeg 8.1.2) | `1760788` (beta) | `cargo test --locked` 41 passed; `cargo clippy --all-targets -- -D warnings` clean; `makepkg -sif` with the repository `PKGBUILD` and a local `git archive` tarball of the beta tree (default `makepkg.conf`; failed before the issue #14 fix) installed `downtube 1.2.0-1` (depends `ffmpeg quickjs-ng`; `/usr/bin/downtube`, `/usr/bin/bgutil-pot`, plugin under `/usr/share/downtube`), replacing the old 1.1.0 Python package; isolated-profile box-mode runs of the installed binary: music MP3 (4,932,333 bytes), 1080p video via formats 137+140 (`ffprobe`: h264 1920x1080 + aac), failure with a helpers dir lacking ffmpeg removed the `.webm` (music folder empty), no orphan `bgutil-pot` afterwards | Pass for the paths tested (box mode; TUI not exercised on this run) |
 | Windows (session host) | `f9b4045` (beta, issue #13) | `cargo test --locked` 41 passed; clippy clean; embedded release build `downtube.exe` 24,425,472 bytes; isolated-profile box-mode 1080p download selected formats 137+140 and produced an MP4 containing `avc1` + `mp4a`, no `vp09`/`av01` | Pass |
 | Windows (session host) | `57305fe` (beta, issue #12) | `cargo test --locked` 40 passed; clippy clean; dev build with empty `DOWNTUBE_BIN_DIR` reproduced "ffmpeg not found" and the `.webm` was removed; embedded release build (helpers from latest releases, SHA-256 verified: ffmpeg `v8.1.2-1`, qjs `v0.18.0`, bgutil `v0.8.1`) copied alone to an isolated profile without ffmpeg on PATH extracted `payload-1.2.0` and produced the MP3 with no leftover `.webm` | Pass |
@@ -58,19 +59,19 @@ Last updated: 2026-12-15
 
 ## Work in progress
 
-- `beta` carries issues #11, #12, #13, and #14, verified on Windows and on
-  Arch (WSL2). Not yet merged into `main`.
+- Nothing in progress; `main` and `beta` point to the same commit.
 - Hardening of helper resolution (refuse directories without ffmpeg, check
   before downloading, optional embedding on Arch) was discussed but not
   started; it needs its own issue.
 
 ## Next steps
 
-- Optional: interactive TUI check of the installed Arch package on the
-  maintainer's native Arch machine.
-- Merge `beta` into `main`, close issues #11 and #4, then cut the next
-  release bumping `rust/Cargo.toml`, `PKGBUILD` `pkgver`, and the
-  `CHANGELOG.md` section together.
+- Install the 1.3.0 package from the `PKGBUILD` (tag tarball) on the
+  maintainer's native Arch machine and check the interactive TUI there.
+- Open an issue for the helper-resolution hardening if still wanted.
+- CI warns that `actions/checkout@v4`, `actions/upload-artifact@v4`, and
+  `softprops/action-gh-release@v2` target the deprecated Node.js 20 runtime;
+  bump them when newer majors are available.
 
 ## Blockers and gaps
 
