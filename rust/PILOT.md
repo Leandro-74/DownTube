@@ -178,7 +178,14 @@ the old Python app did (cosmetic).
 - [x] Add build-time version stamping and workflow_dispatch inputs to test
   older embedded versions; verify forced-old-version update locally.
 - [x] Update workflow, PKGBUILD (quickjs-ng), docs, and CHANGELOG.
-- [ ] Run updated GitHub Actions workflow on `beta` and record result/artifact
-  size.
+- [x] Run updated GitHub Actions workflow on `beta`: run 49441777756 passed
+  with latest tools (artifact downloaded, `downtube.exe` 24,404,992 bytes,
+  isolated smoke extracted/recorded latest versions); run 49442354285 with
+  pinned old qjs `v0.17.0` and bgutil `v0.8.0` built an artifact that
+  auto-updated both to latest before the menu. Note: an older FFmpeg tag is
+  only selectable if that upstream release contains the
+  `audio-encode` asset (v8.0-1 does not); to test the FFmpeg update path use
+  the `DOWNTUBE_FFMPEG_VERSION` stamp override (verified locally with
+  `v8.1.2-0` -> `v8.1.2-1`).
 - [ ] Arch Linux verification (build, menu, music/video downloads, QuickJS,
   PO Token 1080p) recorded in `docs/STATUS.md`.

@@ -38,7 +38,7 @@ Last updated: 2026-12-14
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
-| Windows (session host) | beta working tree (issue #11) | `cargo test --locked`: 36 passed (includes updater version/URL tests and QuickJS argument test); `cargo clippy --all-targets -- -D warnings`: clean; embedded release build OK: `downtube.exe` 24,410,624 bytes; isolated-profile `--box` smoke exited 0 and extracted `payload-1.2.0` (`ffmpeg.exe` 4.87 MB, `qjs.exe` 1.87 MB, `bgutil-pot.exe` 45.8 MB, plugin, `.versions`); forced-old-version build (ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil `v0.8.0`) auto-updated all three to latest (`v8.1.2-1`, `v0.18.0`, `v0.8.1`) before opening the box menu; box-mode end-to-end music MP3 (15,232,464 bytes) and 144p MP4 merge (35,465,064 bytes) with the extracted lightweight payload and without ffprobe | Pass for Windows; CI workflow run and Arch verification pending |
+| Windows (session host + GitHub Actions) | `9667bd9` (beta, issue #11) | Local: `cargo test --locked` 36 passed (includes updater version/URL tests and QuickJS argument test); `cargo clippy --all-targets -- -D warnings` clean; embedded release build `downtube.exe` 24,410,624 bytes; isolated-profile `--box` smoke exited 0 and extracted `payload-1.2.0` (`ffmpeg.exe` 4.87 MB, `qjs.exe` 1.87 MB, `bgutil-pot.exe` 45.8 MB, plugin, `.versions`); forced-old-version build (ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil `v0.8.0`) auto-updated all three to latest (`v8.1.2-1`, `v0.18.0`, `v0.8.1`) before the box menu; box-mode end-to-end music MP3 (15,232,464 bytes) and 144p MP4 merge (35,465,064 bytes) with the extracted lightweight payload and without ffprobe. CI: `workflow_dispatch` run 49441777756 on `beta` passed (tools latest, tests, embedded build, artifact; downloaded artifact `downtube.exe` 24,404,992 bytes, isolated smoke extracted/recorded latest versions); run 49442354285 with pinned old qjs `v0.17.0` and bgutil `v0.8.0` built artifact 24,507,392 bytes whose isolated run auto-updated both to latest before the menu | Pass for Windows; Arch verification pending |
 | Windows (session host + GitHub Actions) | `646fd97` (Rust-only migration, issue #4) | Local: `cargo test` 31 passed; clippy clean; release build 145,512,960 bytes with old helpers; extraction SHA-256 match; CI `workflow_dispatch` run 49437243813 passed | Pass (superseded by issue #11 optimization on beta) |
 | Windows (session host) | `5d3c265` (TUI, issues #5 and #10) | `cargo test`: 30 passed; `cargo clippy`: clean; release build; maintainer interactive TUI manual test (menu, link entry, resolution, post-download, non-ASCII title, Ctrl+C, no orphan bgutil) | Pass |
 | Arch Linux | `47201e2` / `1a76bed` / `95e228d` / `c7ef8ed` (TUI issues #6–#9) | `cargo test` (22–28 passed across commits); `cargo clippy` clean; release build; pty smokes (panel layout, full download to final menu, non-TTY box fallback, Ctrl+C cancel) | Pass for the paths tested; no full parity-battery record on Arch yet |
@@ -46,16 +46,13 @@ Last updated: 2026-12-14
 ## Work in progress
 
 - On `beta`: issue #11 (lightweight payload + tool auto-update) is
-  implemented and verified on Windows locally. Remaining: run the updated
-  GitHub Actions workflow on `beta` (workflow_dispatch with latest and
-  pinned old tags), verify the Arch package with `quickjs-ng`, then merge
-  `beta` into `main` and release.
+  implemented and verified on Windows locally and through the updated
+  GitHub Actions workflow (`workflow_dispatch` latest and pinned old
+  versions). Remaining: verify the Arch package with `quickjs-ng`, then
+  merge `beta` into `main` and release.
 
 ## Next steps
 
-- Dispatch `.github/workflows/build-windows.yml` on `beta`, record the CI
-  run/artifact size, and optionally test pinned old tags through the
-  workflow inputs.
 - Verify the Arch Linux package built from `beta` (`makepkg -si`, menu,
   music/video downloads, QuickJS runtime, PO Token 1080p) and record it here.
 - Merge `beta` into `main`, close issue #11 (and #4 after Arch record), then

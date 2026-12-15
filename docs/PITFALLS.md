@@ -57,7 +57,10 @@ release version bump resets updates to the newly embedded tools. To test the
 updater, compile with older versions (env overrides or workflow_dispatch
 pinned tags) and run with an isolated profile; `DOWNTUBE_SKIP_UPDATE_CHECK=1`
 skips the network check for deterministic smoke tests. Network failures are
-ignored on purpose so offline startup still works.
+ignored on purpose so offline startup still works. Older upstream tags can
+only be selected if they carry the current asset names/variants: acoustid
+`v8.0-1` has no `audio-encode` asset, so testing an older FFmpeg stamp uses
+the `DOWNTUBE_FFMPEG_VERSION` env override instead of an old download tag.
 
 ## Orphaned bgutil-pot can hold port 4416
 
