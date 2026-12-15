@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Distribution migrated to the Rust implementation: the Windows release workflow now builds the Rust executable with MSVC and embeds `ffmpeg`, `ffprobe`, `bgutil-pot`, `deno`, and the vendored PO Token plugin as a single self-contained `downtube.exe`; helpers are extracted once to `~/.downtube/payload-<version>` on first run.
+- Arch `PKGBUILD` now builds the Rust binary with `cargo build --release --locked`, drops the Python runtime dependency, and installs the vendored plugin from the repository.
+- Vendored PO Token plugin moved to `rust/plugins/yt-dlp-plugins/` (still loaded by yt-dlp via `--plugin-dirs`).
+
+### Removed
+
+- Python application wrapper (`main.py`, `cli.py`, `menu.py`, `console.py`, `config.py`), the Python `.exe` build via PyInstaller, and the Python launcher script.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

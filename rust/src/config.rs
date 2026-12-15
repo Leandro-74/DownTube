@@ -1,12 +1,12 @@
-//! Configuration mirror of `src/downtube/config.py` (Python v1.1.1).
+//! Configuration and runtime helpers for the Rust implementation.
 //!
-//! Deliberate deviations from the Python version, all from the startup
-//! quick-wins list (issue #3) and documented in `rust/PILOT.md`:
-//! - nothing runs at startup: yt-dlp download/update and the bgutil-pot
-//!   server only happen lazily, on the first download-related action;
-//! - the daily update stamp is only touched after a successful `-U` run;
-//! - bgutil readiness is polled on its `/ping` endpoint instead of a fixed
-//!   `sleep(0.5)`, and an already-responding server is reused.
+//! Startup is lazy: yt-dlp download/update and the bgutil-pot server only
+//! happen on the first download-related action. The daily update stamp is
+//! only touched after a successful `-U` run, and bgutil readiness is polled
+//! on its `/ping` endpoint (an already-responding server is reused).
+//! Release builds on Windows embed the helpers and PO Token plugin (see
+//! `payload.rs`); development and Arch Linux builds resolve them from the
+//! dev layout or `/usr/bin`.
 
 use std::env;
 use std::fs;
@@ -34,10 +34,10 @@ pub struct Config {
 
 impl Config {
     pub fn new() -> Self {
-        let ffmpeg_dir = resolve_ffmpeg_dir();
-        prepend_to_path(&ffmpeg_dir);
         let cache_dir = cache_dir();
         let _ = fs::create_dir_all(&cache_dir);
+        let ffmpeg_dir = resolve_ffmpeg_dir(&cache_dir);
+        prepend_to_path(&ffmpeg_dir);
         let music_dir = resolve_folder("DOWNTUBE_MUSIC_DIR", &["Músicas", "Music"], &home_dir());
         let video_dir = resolve_folder("DOWNTUBE_VIDEO_DIR", &["Vídeos", "Videos"], &home_dir());
         Config {
@@ -62,9 +62,14 @@ impl Config {
         if system_plugin.is_dir() {
             return system_plugin.to_path_buf();
         }
-        self.ffmpeg_dir
+        let local_plugin = self
+            .ffmpeg_dir
             .join("yt-dlp-plugins")
-            .join("bgutil-ytdlp-pot-provider")
+            .join("bgutil-ytdlp-pot-provider");
+        if local_plugin.is_dir() {
+            return local_plugin;
+        }
+        dev_plugin_path().unwrap_or(local_plugin)
     }
 
     fn args_base(&self) -> Vec<String> {
@@ -195,21 +200,22 @@ pub fn ytdlp_name() -> &'static str {
     }
 }
 
-/// Binary directory resolution, mirroring `get_ffmpeg_path()` except for the
-/// frozen layout (no PyInstaller in the pilot):
-/// 1. `DOWNTUBE_BIN_DIR` override (pilot addition, for tests and packaging);
-/// 2. `/usr/bin` when both `ffmpeg` and `bgutil-pot` exist there;
-/// 3. development layout: nearest ancestor (of the exe or the cwd) whose
-///    `src/downtube` actually contains a platform `ffmpeg` binary (on a
-///    Linux clone that folder holds only plugins/scripts, so it must not
-///    win over the system ffmpeg);
-/// 4. `/usr/bin` when only `ffmpeg` exists there (bgutil then reports
+/// Binary directory resolution:
+/// 1. `DOWNTUBE_BIN_DIR` override (tests, local packaging, custom installs);
+/// 2. embedded release payload extracted to the cache directory;
+/// 3. `/usr/bin` when both `ffmpeg` and `bgutil-pot` exist there;
+/// 4. development layout: nearest ancestor (of the exe or the cwd) with
+///    `rust/payload/<ffmpeg>` (helpers populated locally, gitignored);
+/// 5. `/usr/bin` when only `ffmpeg` exists there (bgutil then reports
 ///    missing, but downloads work); otherwise the exe directory.
-fn resolve_ffmpeg_dir() -> PathBuf {
+fn resolve_ffmpeg_dir(cache_dir: &Path) -> PathBuf {
     if let Ok(dir) = env::var("DOWNTUBE_BIN_DIR") {
         if !dir.is_empty() {
             return PathBuf::from(dir);
         }
+    }
+    if let Some(payload_dir) = crate::payload::extract_if_needed(cache_dir) {
+        return payload_dir;
     }
     let usr_bin = Path::new("/usr/bin");
     if usr_bin.join("ffmpeg").exists() && usr_bin.join("bgutil-pot").exists() {
@@ -227,10 +233,8 @@ fn resolve_ffmpeg_dir() -> PathBuf {
     let ffmpeg_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     for start in starts {
         for ancestor in start.ancestors() {
-            let candidate = ancestor.join("src").join("downtube");
-            if candidate.join("yt-dlp-plugins").is_dir()
-                && candidate.join(ffmpeg_name).exists()
-            {
+            let candidate = ancestor.join("rust").join("payload");
+            if candidate.join(ffmpeg_name).exists() {
                 return candidate;
             }
         }
@@ -242,6 +246,38 @@ fn resolve_ffmpeg_dir() -> PathBuf {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn dev_plugin_path() -> Option<PathBuf> {
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            starts.push(dir.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = env::current_dir() {
+        starts.push(cwd);
+    }
+    for start in starts {
+        for ancestor in start.ancestors() {
+            let in_rust = ancestor
+                .join("rust")
+                .join("plugins")
+                .join("yt-dlp-plugins")
+                .join("bgutil-ytdlp-pot-provider");
+            if in_rust.is_dir() {
+                return Some(in_rust);
+            }
+            let direct = ancestor
+                .join("plugins")
+                .join("yt-dlp-plugins")
+                .join("bgutil-ytdlp-pot-provider");
+            if direct.is_dir() {
+                return Some(direct);
+            }
+        }
+    }
+    None
 }
 
 fn prepend_to_path(dir: &Path) {
@@ -273,7 +309,7 @@ fn touch_stamp(stamp: &Path) {
 
 /// Downloads the official yt-dlp binary on first run and runs the official
 /// `-U` updater at most once a day. Returns `Err` only when the binary is
-/// missing and cannot be downloaded (the Python version exits the app then).
+/// missing and cannot be downloaded.
 pub fn ensure_ytdlp(cfg: &Config) -> Result<(), String> {
     if !cfg.ytdlp.is_file() {
         download_ytdlp(cfg)?;
@@ -321,7 +357,7 @@ fn download_ytdlp(cfg: &Config) -> Result<(), String> {
 }
 
 /// Runs `yt-dlp -U` with a timeout. Returns true only on a clean run, so the
-/// stamp is not touched after a failed update (deviation from Python).
+/// stamp is not touched after a failed update.
 fn run_update(cfg: &Config) -> bool {
     let mut child = match Command::new(&cfg.ytdlp)
         .arg("-U")
@@ -374,7 +410,7 @@ fn bgutil_ping() -> bool {
 
 /// RAII guard for the bgutil-pot server process. Dropping it terminates the
 /// server (SIGTERM on Unix, kill on Windows), with a grace period before a
-/// hard kill, mirroring `parar_bgutil_server()` in Python.
+/// hard kill.
 pub struct BgutilGuard {
     child: Option<Child>,
 }
@@ -412,9 +448,9 @@ impl Drop for BgutilGuard {
 }
 
 /// Starts the bgutil-pot HTTP server, reusing one that already answers on
-/// the port. Returns `None` (with a warning printed, like Python) when the
-/// binary is missing or fails to become ready; the app then runs without a
-/// PO Token provider.
+/// the port. Returns `None` (with a warning printed) when the binary is
+/// missing or fails to become ready; the app then runs without a PO Token
+/// provider.
 pub fn start_bgutil(cfg: &Config) -> Option<BgutilGuard> {
     if bgutil_ping() {
         return Some(BgutilGuard { child: None });
@@ -496,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn args_video_matches_python_format_string() {
+    fn args_video_builds_expected_format_string() {
         let cfg = test_config();
         let args = cfg.args_video(720);
         let joined = args.join(" ");
@@ -509,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn args_music_and_metadata_match_python() {
+    fn args_music_playlist_and_metadata_build_expected_flags() {
         let cfg = test_config();
         let music = cfg.args_music().join(" ");
         assert!(music.contains("-x --audio-format mp3 --audio-quality 192"));

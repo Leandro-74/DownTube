@@ -1,9 +1,10 @@
-//! DownTube Rust pilot (beta branch, issues #2 and #5).
+//! DownTube — Rust TUI wrapper for yt-dlp.
 //!
-//! A wrapper-only experiment: the menu, configuration, and yt-dlp argument
-//! sets mirror the Python app in `src/downtube/`, while yt-dlp, ffmpeg,
-//! deno, and bgutil-pot remain external processes exactly as today.
-//! See `rust/PILOT.md` for scope, deviations, and measured results.
+//! yt-dlp, ffmpeg, ffprobe, deno, and bgutil-pot run as external processes.
+//! On Windows release builds the helpers and the vendored PO Token plugin
+//! are embedded in the executable and extracted on first run (see
+//! `payload.rs`); development and Arch Linux builds resolve them from the
+//! dev layout or system paths.
 //!
 //! Interface selection: the compact TUI (`tui`) runs when stdin/stdout
 //! are terminals; otherwise — or with `--box` / `DOWNTUBE_UI=box` — the
@@ -12,6 +13,7 @@
 mod cli;
 mod config;
 mod menu;
+mod payload;
 mod tui;
 
 use std::io::IsTerminal;

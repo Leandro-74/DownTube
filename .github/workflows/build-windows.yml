@@ -12,26 +12,19 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: src/downtube
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Configura Python
-        uses: actions/setup-python@v5
+      - name: Configura o Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-
-      - name: Instala o PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller
+          targets: x86_64-pc-windows-msvc
 
       - name: Baixa o ffmpeg (Windows)
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path "rust/payload" | Out-Null
           $urls = @(
             "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
             "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
@@ -48,38 +41,35 @@ jobs:
           if (-not (Test-Path "ffmpeg.zip")) { throw "Nenhum mirror do ffmpeg disponível" }
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_extracted"
           $bin = Get-ChildItem -Path "ffmpeg_extracted" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
-          Copy-Item $bin.FullName -Destination "ffmpeg.exe"
+          Copy-Item $bin.FullName -Destination "rust/payload/ffmpeg.exe"
           $binProbe = Get-ChildItem -Path "ffmpeg_extracted" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
-          Copy-Item $binProbe.FullName -Destination "ffprobe.exe"
+          Copy-Item $binProbe.FullName -Destination "rust/payload/ffprobe.exe"
 
       - name: Baixa o bgutil-pot (PO Token provider)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-windows-x86_64.exe" -OutFile "bgutil-pot.exe"
+          Invoke-WebRequest -Uri "https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-windows-x86_64.exe" -OutFile "rust/payload/bgutil-pot.exe"
 
       - name: Baixa o deno (JS runtime exigido pelo yt-dlp)
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile "deno.zip"
           Expand-Archive -Path "deno.zip" -DestinationPath "deno_extracted"
-          Copy-Item "deno_extracted/deno.exe" -Destination "deno.exe"
+          Copy-Item "deno_extracted/deno.exe" -Destination "rust/payload/deno.exe"
 
-      - name: Gera o executável com PyInstaller
-        run: |
-          pyinstaller --onefile --console --name downtube `
-            --icon "icon.ico" `
-            --add-binary "ffmpeg.exe;." `
-            --add-binary "ffprobe.exe;." `
-            --add-binary "bgutil-pot.exe;." `
-            --add-binary "deno.exe;." `
-            --add-data "yt-dlp-plugins;yt-dlp-plugins" `
-            main.py
+      - name: Roda os testes
+        run: cargo test --manifest-path rust/Cargo.toml --locked
+
+      - name: Gera o executável com Cargo (payload embutido)
+        env:
+          DOWNTUBE_PAYLOAD_DIR: ${{ github.workspace }}/rust/payload
+        run: cargo build --manifest-path rust/Cargo.toml --release --locked
 
       - name: Sobe o .exe como artefato do build
         uses: actions/upload-artifact@v4
         with:
           name: downtube-windows
-          path: src/downtube/dist/downtube.exe
+          path: rust/target/release/downtube.exe
 
       - name: Extrai a seção da versão no CHANGELOG
         if: startsWith(github.ref, 'refs/tags/')
@@ -96,4 +86,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           body_path: ${{ github.workspace }}/release_body.md
-          files: src/downtube/dist/downtube.exe
+          files: rust/target/release/downtube.exe

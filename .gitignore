@@ -1,30 +1,14 @@
 .git/
 .env
-venv/
 __pycache__/
 .vscode/
 *.mp3
 
-# PyInstaller
-build/
-dist/
-*.spec
-
-# Binários grandes - não versionar
-src/downtube/ffmpeg
-src/downtube/ffmpeg.exe
-src/downtube/ffprobe
-src/downtube/ffprobe.exe
-src/downtube/bgutil-pot
-src/downtube/bgutil-pot.exe
-src/downtube/deno
-src/downtube/deno.exe
-src/downtube/qjs
-src/downtube/backup/
-src/downtube/__pycache__/
+# Binários grandes usados no desenvolvimento/payload do build (não versionar)
+rust/payload/
 
 # Leftovers from the old TypeScript provider clone (repository root only;
-# the vendored plugin under src/ must stay trackable)
+# the vendored plugin under rust/ must stay trackable)
 /bgutil-ytdlp-pot-provider/
 
 # Artefatos de build do plugin vendorizado

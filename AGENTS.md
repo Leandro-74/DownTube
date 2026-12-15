@@ -6,22 +6,24 @@ documentation map.
 
 ## Stack
 
-- Python 3.12, standard library only. Five flat modules in `src/downtube/`
-  (`main.py`, `cli.py`, `menu.py`, `console.py`, `config.py`); there is no
-  package and no third-party dependency.
+- Rust implementation in `rust/` (single crate, edition 2021): `main.rs`,
+  `cli.rs`, `menu.rs`, `tui.rs`, `config.rs`, `payload.rs`, plus `build.rs`.
+  The Python wrapper was removed when distribution moved to Rust (issue #4).
+- UI: ratatui + crossterm TUI by default, with a numbered-box fallback
+  (`cli` + `menu`) when there is no TTY, with `--box`/`DOWNTUBE_UI=box`, or
+  if TUI initialization fails.
 - Downloads are delegated to the official `yt-dlp` binary, downloaded on
   first run to the cache directory and self-updated daily. yt-dlp is never
   committed to the repository.
-- `ffmpeg`, `ffprobe`, `deno`, and `bgutil-pot` are external helpers: bundled
-  into the Windows executable by CI, system packages on Arch Linux. They are
-  never committed to the repository (see `.gitignore`).
-- The PO Token plugin in `src/downtube/yt-dlp-plugins/` is vendored Python
-  that runs inside yt-dlp, loaded via `--plugin-dirs`.
-- A Rust wrapper lives in `rust/` (issue #2, merged pilot; TUI prototype
-  issue #5 merged on 2026-12-14). It mirrors the Python behavior with the
-  same external helpers and defaults to the TUI when a terminal is
-  available. Python remains the shipping release path until the
-  distribution switch (issue #4). See `rust/PILOT.md`.
+- `ffmpeg`, `ffprobe`, `deno`, and `bgutil-pot` are external helpers:
+  embedded in the Windows release executable (extracted once to the cache
+  directory) and system packages on Arch Linux. They are never committed to
+  the repository; local development copies go in `rust/payload/`
+  (gitignored).
+- The PO Token plugin in `rust/plugins/yt-dlp-plugins/` is vendored Python
+  that runs inside yt-dlp, loaded via `--plugin-dirs`. It is data required
+  by yt-dlp, not application code; keep it tracked and embedded in the
+  Windows release.
 
 ## Targeted systems
 
@@ -39,53 +41,63 @@ labels: `bug`, `enhancement`, `documentation`.
 
 ## Commands
 
-There is no automated test suite. The closest verification is byte-compiling
-the wrapper modules, plus a manual smoke run of the menu.
-
-Windows (development and verification):
+Tests and development (Windows MSVC is the rustup default on this machine;
+run cargo from an x64 Native Tools prompt or after `vcvars64.bat` so
+`cl.exe`/`link.exe` are on PATH):
 
 ```powershell
-cd src\downtube
-python main.py
-python -m py_compile main.py cli.py menu.py console.py config.py
+cargo test --manifest-path rust\Cargo.toml
+cargo clippy --manifest-path rust\Cargo.toml --all-targets -- -D warnings
+cargo build --release --manifest-path rust\Cargo.toml
 ```
 
-Windows (release build): push a `v*` tag; `.github/workflows/build-windows.yml`
-builds `downtube.exe` with PyInstaller and attaches it to the GitHub Release.
-The workflow command is the source of truth for build flags (the local
-`downtube.spec` is git-ignored; see `docs/PITFALLS.md`).
+Local development helpers go in `rust/payload/` (or point
+`DOWNTUBE_BIN_DIR` at a directory containing them). The plugin is resolved
+from `rust/plugins/` automatically.
+
+Windows release build (mirrors CI; embeds helpers and plugin):
+
+```powershell
+$env:DOWNTUBE_PAYLOAD_DIR = (Resolve-Path rust\payload).Path
+cargo build --release --locked --manifest-path rust\Cargo.toml
+```
+
+This produces the single self-contained `rust\target\release\downtube.exe`.
+Without `DOWNTUBE_PAYLOAD_DIR` a development build does not embed helpers
+and resolves them from the dev layout or system paths.
+
+Windows release publishing: push a `v*` tag; `.github/workflows/build-windows.yml`
+downloads the helpers, runs `cargo test`, builds the Rust executable with
+MSVC and the embedded payload, and attaches `downtube.exe` to the GitHub
+Release. The workflow extracts the release body from the matching
+`CHANGELOG.md` section.
 
 Arch Linux:
 
 ```bash
-cd src/downtube && python3 main.py   # development
-makepkg -si                          # install from the repository root
-downtube                             # installed launcher
-```
-
-Rust wrapper (all systems; on this Windows machine the MSVC toolchain is
-the rustup default now that the VS 2022 Build Tools C++ workload is
-installed — run cargo from an x64 Native Tools prompt or after
-`vcvars64.bat` so `cl.exe`/`link.exe` are on PATH. The GNU toolchain also
-works when a MinGW `gcc` is on PATH):
-
-```bash
-cargo test --manifest-path rust/Cargo.toml
-cargo build --release --manifest-path rust/Cargo.toml
+makepkg -si                          # builds Rust with cargo and installs
+downtube                             # installed binary
 ```
 
 ## Project-specific rules
 
-- The Rust wrapper pilot (issue #2) and the TUI prototype (issue #5) are
-  merged into `main`. Keep the TUI (`rust/src/tui.rs`) and the numbered-box
-  fallback (`--box`, `DOWNTUBE_UI=box`, no TTY, or TUI initialization
-  failure) working together; see `rust/PILOT.md`.
+- The application is Rust-only; do not reintroduce a Python application
+  implementation. The vendored yt-dlp PO Token plugin stays under
+  `rust/plugins/yt-dlp-plugins/` and is loaded by yt-dlp, not imported by
+  DownTube.
+- Keep the Windows release asset a single self-contained executable:
+  ffmpeg, ffprobe, deno, bgutil-pot, and the vendored plugin are embedded
+  and extracted on first run to the cache directory. Do not switch to
+  first-run helper downloads.
 - Keep the `--plugin-dirs` parent-directory behavior: yt-dlp iterates the
   children of the given path, so the wrapper passes the parent of
   `bgutil-ytdlp-pot-provider`. See `docs/PITFALLS.md`.
 - Cache locations are deliberate: `~/.downtube` on Windows avoids the
-  Microsoft Store Python redirection, and XDG cache on Linux. Do not
-  "normalize" them without a migration path for existing users.
+  Microsoft Store redirection, and XDG cache on Linux. The embedded payload
+  is extracted under `<cache>/payload-<version>`. Do not "normalize" these
+  paths without a migration path for existing users.
 - Destination folders come from `DOWNTUBE_MUSIC_DIR` / `DOWNTUBE_VIDEO_DIR`
   or the localized home folders; the app does not load any `.env` file
   (`.env.example` documents the variable names only).
+- Keep the TUI and the numbered-box fallback working together; `--box` and
+  `DOWNTUBE_UI=box` force the fallback.

@@ -151,10 +151,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "downtube-rs"
-version = "0.1.0"
+name = "downtube"
+version = "1.2.0"
 dependencies = [
  "crossterm",
+ "flate2",
  "libc",
  "ratatui",
  "serde",

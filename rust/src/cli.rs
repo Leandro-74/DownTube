@@ -1,9 +1,7 @@
-//! Actions and main loop, mirroring `src/downtube/cli.py` (Python v1.1.1).
-//!
-//! Differences: screen clearing uses an ANSI sequence instead of spawning a
-//! shell (`os.system("cls"/"clear")`), initialization of yt-dlp/bgutil is
-//! lazy, a failed metadata spawn is reported instead of raising, and EOF
-//! from any prompt exits cleanly like the Python top-level handler.
+//! Download actions, main loop, and UI backend shared by the TUI and the
+//! numbered-box fallback. Initialization of yt-dlp/bgutil is lazy, a failed
+//! metadata spawn is reported as a message, and EOF at any prompt exits
+//! cleanly.
 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, BufReader, Write};
@@ -40,8 +38,8 @@ pub struct App {
     _bgutil: Option<BgutilGuard>,
 }
 
-/// Matches the Python top-level outcomes: normal exit, Ctrl+C/EOF exit, or a
-/// fatal error code (yt-dlp could not be obtained at all).
+/// Top-level outcomes: normal exit, Ctrl+C/EOF exit, or a fatal error code
+/// (yt-dlp could not be obtained at all).
 pub enum Outcome {
     Ok,
     Eof,
@@ -61,9 +59,9 @@ struct FormatInfo {
     height: Option<serde_json::Value>,
 }
 
-/// Pure height extraction from a `yt-dlp -J` document, mirroring
-/// `_listar_alturas`: heights of formats with a video codec, deduplicated
-/// and sorted. Returns `None` when the JSON cannot be parsed.
+/// Pure height extraction from a `yt-dlp -J` document: heights of formats
+/// with a video codec, deduplicated and sorted. Returns `None` when the JSON
+/// cannot be parsed.
 fn parse_heights(json_text: &str) -> Option<Vec<i64>> {
     #[derive(Debug, Deserialize)]
     struct Info {
@@ -133,7 +131,8 @@ impl App {
         }
     }
 
-    /// Lazy equivalent of the Python import-time initialization.
+    /// Lazy runtime initialization: ensures yt-dlp and starts bgutil-pot on
+    /// the first download-related action.
     fn ensure_runtime(&mut self) -> Result<(), Outcome> {
         if self.runtime_ready {
             return Ok(());
@@ -373,9 +372,6 @@ impl App {
     }
 
     pub fn run(&mut self) -> Outcome {
-        // Note: the Python version also resizes/centers the Windows console
-        // window (`console.py`). The pilot skips that cosmetics-only step;
-        // it is scheduled for phase 3 (see rust/PILOT.md).
         let mut aviso = String::new();
         loop {
             limpar_tela();

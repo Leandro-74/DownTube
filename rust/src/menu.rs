@@ -1,8 +1,6 @@
-//! Terminal presentation, mirroring `src/downtube/menu.py` (Python v1.1.1):
-//! same Unicode box (72 columns), same texts, same ANSI prompt positioning.
-//! The only differences are the removed horizontal/vertical centering
-//! padding (no terminal-size crate in the pilot) and EOF handling: reading
-//! past end-of-input returns `None` instead of raising `EOFError`.
+//! Terminal presentation for the numbered-box fallback: Unicode box
+//! (72 columns), menu texts, and ANSI prompt positioning. The box has no
+//! terminal-size centering padding, and EOF returns `None` from prompts.
 
 use std::io::{self, Write};
 
@@ -148,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn principal_menu_texts_match_python() {
+    fn principal_menu_texts_are_expected() {
         let linhas = linhas_principal("Opção inválida.");
         assert_eq!(linhas[0], "DownTube");
         assert_eq!(linhas[3], "1. Baixar música");
