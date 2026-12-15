@@ -1,4 +1,4 @@
-# Status
+﻿# Status
 
 Last updated: 2026-12-15
 
@@ -39,11 +39,16 @@ Last updated: 2026-12-15
   (`rust/src/cleanup.rs`). Builds without an embedded payload and without
   system ffmpeg still fail at post-processing ("ffmpeg not found"); release
   builds must use `DOWNTUBE_PAYLOAD_DIR`.
+- Issue #13 fixed on `beta`: the video selector prefers H.264 (`avc1`)
+  because YouTube also serves VP9/AV1 inside MP4; above 1080p (no H.264)
+  downloads can still be VP9/AV1 and need the matching Windows codec
+  extension to play.
 
 ## Verification
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
+| Windows (session host) | `f9b4045` (beta, issue #13) | `cargo test --locked` 41 passed (new H.264-preference regression test); clippy clean; embedded release build `downtube.exe` 24,425,472 bytes; isolated-profile box-mode 1080p download of the issue #13 link selected formats 137+140 and produced an MP4 (119,527,826 bytes) containing `avc1` + `mp4a` and no `vp09`/`av01` | Pass for Windows; Arch verification pending |
 | Windows (session host) | `57305fe` (beta, issue #12) | `cargo test --locked` 40 passed (includes 4 cleanup regression tests); `cargo clippy --all-targets -- -D warnings` clean; dev build with empty `DOWNTUBE_BIN_DIR` reproduced "ffmpeg not found" on a music download and the `.webm` was removed (music folder empty afterwards); embedded release build (helpers from latest releases, SHA-256 verified: ffmpeg `v8.1.2-1`, qjs `v0.18.0`, bgutil `v0.8.1`) `downtube.exe` 24,425,472 bytes; copied alone to an isolated profile without ffmpeg on PATH, box-mode music download extracted `payload-1.2.0` and produced the MP3 (4,932,333 bytes) with no leftover `.webm` | Pass for Windows; Arch verification pending |
 | Windows (session host + GitHub Actions) | `9667bd9` (beta, issue #11) | Local: `cargo test --locked` 36 passed (includes updater version/URL tests and QuickJS argument test); `cargo clippy --all-targets -- -D warnings` clean; embedded release build `downtube.exe` 24,410,624 bytes; isolated-profile `--box` smoke exited 0 and extracted `payload-1.2.0` (`ffmpeg.exe` 4.87 MB, `qjs.exe` 1.87 MB, `bgutil-pot.exe` 45.8 MB, plugin, `.versions`); forced-old-version build (ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil `v0.8.0`) auto-updated all three to latest (`v8.1.2-1`, `v0.18.0`, `v0.8.1`) before the box menu; box-mode end-to-end music MP3 (15,232,464 bytes) and 144p MP4 merge (35,465,064 bytes) with the extracted lightweight payload and without ffprobe. CI: `workflow_dispatch` run 49441777756 on `beta` passed (tools latest, tests, embedded build, artifact; downloaded artifact `downtube.exe` 24,404,992 bytes, isolated smoke extracted/recorded latest versions); run 49442354285 with pinned old qjs `v0.17.0` and bgutil `v0.8.0` built artifact 24,507,392 bytes whose isolated run auto-updated both to latest before the menu | Pass for Windows; Arch verification pending |
 | Windows (session host + GitHub Actions) | `646fd97` (Rust-only migration, issue #4) | Local: `cargo test` 31 passed; clippy clean; release build 145,512,960 bytes with old helpers; extraction SHA-256 match; CI `workflow_dispatch` run 49437243813 passed | Pass (superseded by issue #11 optimization on beta) |
