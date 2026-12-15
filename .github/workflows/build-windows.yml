@@ -4,7 +4,20 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      ffmpeg_version:
+        description: "acoustid/ffmpeg-build release tag (empty = latest)"
+        required: false
+        default: ""
+      quickjs_version:
+        description: "quickjs-ng/quickjs release tag (empty = latest)"
+        required: false
+        default: ""
+      bgutil_version:
+        description: "jim60105/bgutil-ytdlp-pot-provider-rs release tag (empty = latest)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -21,41 +34,61 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Baixa o ffmpeg (Windows)
+      - name: Baixa as ferramentas embutidas
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FFMPEG_VERSION: ${{ inputs.ffmpeg_version }}
+          QUICKJS_VERSION: ${{ inputs.quickjs_version }}
+          BGUTIL_VERSION: ${{ inputs.bgutil_version }}
         run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path "rust/payload" | Out-Null
-          $urls = @(
-            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-            "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
-          )
-          foreach ($url in $urls) {
-            Remove-Item "ffmpeg.zip" -ErrorAction SilentlyContinue
-            try {
-              Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
-              break
-            } catch {
-              Write-Warning "Falha ao baixar $url : $_"
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "User-Agent" = "downtube-ci"
+          }
+          function Get-Release([string]$repo, [string]$tag) {
+            if ($tag) {
+              Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$tag" -Headers $headers
+            } else {
+              Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers
             }
           }
-          if (-not (Test-Path "ffmpeg.zip")) { throw "Nenhum mirror do ffmpeg disponível" }
-          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_extracted"
-          $bin = Get-ChildItem -Path "ffmpeg_extracted" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
-          Copy-Item $bin.FullName -Destination "rust/payload/ffmpeg.exe"
-          $binProbe = Get-ChildItem -Path "ffmpeg_extracted" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
-          Copy-Item $binProbe.FullName -Destination "rust/payload/ffprobe.exe"
+          function Save-Asset($release, [string]$pattern, [string]$destination) {
+            $asset = $release.assets | Where-Object { $_.name -like $pattern } | Select-Object -First 1
+            if (-not $asset) { throw "Asset '$pattern' não encontrado na release $($release.tag_name)" }
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $destination
+            if ($asset.digest -and $asset.digest.StartsWith('sha256:')) {
+              $expected = $asset.digest.Substring(7).ToLowerInvariant()
+              $actual = (Get-FileHash -Algorithm SHA256 $destination).Hash.ToLowerInvariant()
+              if ($actual -ne $expected) { throw "Checksum divergente para $($asset.name)" }
+            }
+          }
 
-      - name: Baixa o bgutil-pot (PO Token provider)
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-windows-x86_64.exe" -OutFile "rust/payload/bgutil-pot.exe"
+          # FFmpeg mínimo (acoustid audio-encode; usamos apenas o ffmpeg.exe).
+          $ff = Get-Release 'acoustid/ffmpeg-build' $env:FFMPEG_VERSION
+          Set-Content -Path "rust/payload/ffmpeg.version" -Value $ff.tag_name -NoNewline
+          $ffArchive = Join-Path $env:RUNNER_TEMP 'ffmpeg.tar.gz'
+          Save-Asset $ff 'ffmpeg-*-audio-encode-x86_64-w64-mingw32.tar.gz' $ffArchive
+          $ffDir = Join-Path $env:RUNNER_TEMP 'ffmpeg_extracted'
+          Remove-Item -Recurse -Force $ffDir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $ffDir | Out-Null
+          tar -xzf $ffArchive -C $ffDir
+          $ffBin = Get-ChildItem -Path $ffDir -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          if (-not $ffBin) { throw 'ffmpeg.exe não encontrado no arquivo do FFmpeg' }
+          Copy-Item $ffBin.FullName -Destination "rust/payload/ffmpeg.exe"
 
-      - name: Baixa o deno (JS runtime exigido pelo yt-dlp)
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile "deno.zip"
-          Expand-Archive -Path "deno.zip" -DestinationPath "deno_extracted"
-          Copy-Item "deno_extracted/deno.exe" -Destination "rust/payload/deno.exe"
+          # QuickJS-ng (runtime JS para o EJS do yt-dlp).
+          $qjs = Get-Release 'quickjs-ng/quickjs' $env:QUICKJS_VERSION
+          Set-Content -Path "rust/payload/qjs.version" -Value $qjs.tag_name -NoNewline
+          Save-Asset $qjs 'qjs-windows-x86_64.exe' "rust/payload/qjs.exe"
+
+          # bgutil-pot (PO Token provider).
+          $bg = Get-Release 'jim60105/bgutil-ytdlp-pot-provider-rs' $env:BGUTIL_VERSION
+          Set-Content -Path "rust/payload/bgutil-pot.version" -Value $bg.tag_name -NoNewline
+          Save-Asset $bg 'bgutil-pot-windows-x86_64.exe' "rust/payload/bgutil-pot.exe"
 
       - name: Roda os testes
         run: cargo test --manifest-path rust/Cargo.toml --locked

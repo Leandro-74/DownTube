@@ -4,67 +4,77 @@ Last updated: 2026-12-14
 
 ## Current state
 
-- Version 1.2.0. The application is Rust-only (`rust/`, single crate): TUI
-  by default with the numbered-box fallback, lazy yt-dlp/bgutil
-  initialization, bgutil readiness polling on `/ping`, and update stamp
-  touched only after a successful `-U`.
-- The Python wrapper (`src/downtube/*.py`), the Python launcher, and the
-  PyInstaller workflow were removed as part of the Rust distribution
-  migration (issue #4). The only Python left is the vendored PO Token plugin
-  under `rust/plugins/yt-dlp-plugins/`, which runs inside `yt-dlp` and is
-  passed via `--plugin-dirs`.
-- Windows distribution: `build-windows.yml` now runs `cargo test` and builds
-  the MSVC Rust executable with the helpers (`ffmpeg`, `ffprobe`, `deno`,
-  `bgutil-pot`) and the vendored plugin embedded compressed, producing a
-  single self-contained `downtube.exe` (~145.5 MB); verified by a manual
-  `workflow_dispatch` run on `main`. On first run the payload is extracted
-  to `<cache>/payload-<version>` (`~/.downtube/payload-1.2.0`).
-- Arch Linux distribution: `PKGBUILD` now builds the Rust binary with
-  `cargo build --release --locked`, drops the Python runtime dependency, and
-  installs the vendored plugin from the repository. **Arch build/runtime
-  verification is still pending.**
-- Published release v1.2.0 still carries the previous Python-built Windows
-  asset; the next tagged release will ship the Rust executable once the
-  workflow/Arch checks are complete.
+- Version 1.2.0 (unreleased revision beta for issue #11 on top of `main`).
+  The application is Rust-only (`rust/`, single crate): TUI by default with
+  the numbered-box fallback, lazy yt-dlp/bgutil initialization, bgutil
+  readiness polling on `/ping`, and update stamp touched only after a
+  successful `-U`.
+- Windows distribution migrated to lightweight tools (issue #11 on `beta`):
+  acoustid minimal FFmpeg audio-encode build (only `ffmpeg.exe`; no
+  `ffprobe`), QuickJS-ng `qjs.exe` instead of Deno, and `bgutil-pot`. The
+  embedded release executable measured **24,410,624 bytes (~23.3 MiB)** vs
+  145,512,960 bytes before (about 83% smaller). The vendored PO Token plugin
+  stays embedded under `rust/plugins/yt-dlp-plugins/`.
+- Startup tool auto-update implemented for embedded builds: before the UI
+  opens, each execution checks upstream latest release tags for ffmpeg
+  (`acoustid/ffmpeg-build`), qjs (`quickjs-ng/quickjs`), and bgutil-pot
+  (`jim60105/bgutil-ytdlp-pot-provider-rs`), downloads newer assets with a
+  progress bar, and records versions in `<cache>/payload-<version>/.versions`.
+  `workflow_dispatch` accepts pinned old tool tags to test the update path;
+  `DOWNTUBE_SKIP_UPDATE_CHECK=1` disables the check for smoke tests/offline.
+- Arch Linux distribution: `PKGBUILD` builds the Rust binary with
+  `cargo build --release --locked`, depends on `ffmpeg` and `quickjs-ng`
+  (provides `/usr/bin/qjs`) instead of `deno`, and installs the vendored
+  plugin from the repository. **Arch build/runtime verification is still
+  pending.**
+- The Python wrapper was removed in issue #4 (merged to `main`); release
+  v1.2.0 on GitHub still carries the old Python-built asset. The next tagged
+  release from `main` after merging `beta` will ship the lightweight Rust
+  executable.
 - TUI prototype (issue #5) and the issue #10 lossy-streaming fix are merged
   into `main`; the box fallback remains available.
-- Issue #3 (Python startup quick wins) was superseded by the Rust
-  implementation and can be closed.
 
 ## Verification
 
 | System | Commit | Checks run | Result |
 |---|---|---|---|
-| Windows (session host + GitHub Actions) | `646fd97` (Rust-only migration, issue #4) | Local: `cargo test` (MSVC) 31 passed, including payload extraction and cp1252/lossy regression tests; `cargo clippy --all-targets -- -D warnings` clean; release build with `DOWNTUBE_PAYLOAD_DIR=rust\payload` OK: `rust/target/release/downtube.exe` 145,512,960 bytes; isolated-profile smoke (`--box`, stdin `0`) exited 0 and extracted `payload-1.2.0` with all helpers and plugin files under `.downtube` (SHA-256 match against source payload/plugin). CI: `workflow_dispatch` run 49437243813 on `main` passed (tests, MSVC embedded release build, artifact upload) | Pass for Windows; Arch verification pending |
+| Windows (session host) | beta working tree (issue #11) | `cargo test --locked`: 36 passed (includes updater version/URL tests and QuickJS argument test); `cargo clippy --all-targets -- -D warnings`: clean; embedded release build OK: `downtube.exe` 24,410,624 bytes; isolated-profile `--box` smoke exited 0 and extracted `payload-1.2.0` (`ffmpeg.exe` 4.87 MB, `qjs.exe` 1.87 MB, `bgutil-pot.exe` 45.8 MB, plugin, `.versions`); forced-old-version build (ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil `v0.8.0`) auto-updated all three to latest (`v8.1.2-1`, `v0.18.0`, `v0.8.1`) before opening the box menu; box-mode end-to-end music MP3 (15,232,464 bytes) and 144p MP4 merge (35,465,064 bytes) with the extracted lightweight payload and without ffprobe | Pass for Windows; CI workflow run and Arch verification pending |
+| Windows (session host + GitHub Actions) | `646fd97` (Rust-only migration, issue #4) | Local: `cargo test` 31 passed; clippy clean; release build 145,512,960 bytes with old helpers; extraction SHA-256 match; CI `workflow_dispatch` run 49437243813 passed | Pass (superseded by issue #11 optimization on beta) |
 | Windows (session host) | `5d3c265` (TUI, issues #5 and #10) | `cargo test`: 30 passed; `cargo clippy`: clean; release build; maintainer interactive TUI manual test (menu, link entry, resolution, post-download, non-ASCII title, Ctrl+C, no orphan bgutil) | Pass |
 | Arch Linux | `47201e2` / `1a76bed` / `95e228d` / `c7ef8ed` (TUI issues #6–#9) | `cargo test` (22–28 passed across commits); `cargo clippy` clean; release build; pty smokes (panel layout, full download to final menu, non-TTY box fallback, Ctrl+C cancel) | Pass for the paths tested; no full parity-battery record on Arch yet |
 
 ## Work in progress
 
-- Rust distribution migration (issue #4) is complete in the repository on
-  `main` for Windows; the remaining open item is Arch Linux verification of
-  the updated `PKGBUILD` (build, menu, music/video downloads, PO Token
-  1080p), to be recorded in this table.
+- On `beta`: issue #11 (lightweight payload + tool auto-update) is
+  implemented and verified on Windows locally. Remaining: run the updated
+  GitHub Actions workflow on `beta` (workflow_dispatch with latest and
+  pinned old tags), verify the Arch package with `quickjs-ng`, then merge
+  `beta` into `main` and release.
 
 ## Next steps
 
-- Verify the Arch Linux package built from Rust (`makepkg -si`, menu,
-  music/video downloads, PO Token 1080p) and record the result here; then
-  close issue #4.
-- Cut the next release after Arch verification: bump `rust/Cargo.toml`,
-  `PKGBUILD` `pkgver`, and the `CHANGELOG.md` section together; the Windows
-  release asset will then be the single self-contained Rust `downtube.exe`.
+- Dispatch `.github/workflows/build-windows.yml` on `beta`, record the CI
+  run/artifact size, and optionally test pinned old tags through the
+  workflow inputs.
+- Verify the Arch Linux package built from `beta` (`makepkg -si`, menu,
+  music/video downloads, QuickJS runtime, PO Token 1080p) and record it here.
+- Merge `beta` into `main`, close issue #11 (and #4 after Arch record), then
+  cut the next release bumping `rust/Cargo.toml`, `PKGBUILD` `pkgver`, and
+  the `CHANGELOG.md` section together.
 
 ## Blockers and gaps
 
-- Arch Linux verification of the Rust distribution is pending.
+- Arch Linux verification of the Rust distribution/lightweight tools is
+  pending.
 - `PKGBUILD` still uses `SKIP` checksums for the bgutil-pot binary and builds
   with crates fetched from crates.io (not an offline/reproducible build yet).
-- Windows embedded payload extraction requires ~351 MiB of free space under
-  `~/.downtube/payload-<version>` on first run; old `payload-*` directories
-  are cleaned up best-effort.
-- The Rust TUI skips the old Windows console resize/centering cosmetics and
-  the box fallback has no terminal-size centering padding.
+- Windows embedded payload extraction requires ~50 MiB under
+  `~/.downtube/payload-<version>` on first run (down from ~351 MiB); old
+  `payload-*` directories are cleaned up best-effort.
+- The lightweight acoustid FFmpeg build only covers DownTube's current uses
+  (MP3 extraction via libmp3lame, stream-copy MP4 merge, common audio/video
+  containers); adding re-encoding features would require a different FFmpeg
+  build.
 - The TUI has no mouse support, and a height fetch already in flight
   finishes its metadata call before a cancel takes effect (the result is
   discarded).

@@ -4,9 +4,9 @@
 //! happen on the first download-related action. The daily update stamp is
 //! only touched after a successful `-U` run, and bgutil readiness is polled
 //! on its `/ping` endpoint (an already-responding server is reused).
-//! Release builds on Windows embed the helpers and PO Token plugin (see
-//! `payload.rs`); development and Arch Linux builds resolve them from the
-//! dev layout or `/usr/bin`.
+//! Release builds on Windows embed the lightweight helpers (ffmpeg, QuickJS,
+//! bgutil-pot) and PO Token plugin (see `payload.rs`); development and Arch
+//! Linux builds resolve them from the dev layout or `/usr/bin`.
 
 use std::env;
 use std::fs;
@@ -56,6 +56,11 @@ impl Config {
         self.ffmpeg_dir.join(name)
     }
 
+    pub fn qjs_binary(&self) -> PathBuf {
+        let name = if cfg!(windows) { "qjs.exe" } else { "qjs" };
+        self.ffmpeg_dir.join(name)
+    }
+
     pub fn plugin_path(&self) -> PathBuf {
         let system_plugin =
             Path::new("/usr/share/downtube/yt-dlp-plugins/bgutil-ytdlp-pot-provider");
@@ -79,6 +84,11 @@ impl Config {
             "--remote-components".to_string(),
             "ejs:github".to_string(),
         ];
+        let qjs = self.qjs_binary();
+        if qjs.is_file() {
+            args.push("--js-runtimes".to_string());
+            args.push(format!("quickjs:{}", qjs.to_string_lossy()));
+        }
         // yt-dlp iterates the children of --plugin-dirs; the child must
         // contain yt_dlp_plugins, so the parent directory is passed.
         if let Some(plugin) = self.plugin_path().parent() {
@@ -177,7 +187,7 @@ pub fn home_dir() -> PathBuf {
     }
 }
 
-fn cache_dir() -> PathBuf {
+pub(crate) fn cache_dir() -> PathBuf {
     if cfg!(windows) {
         // Same deliberate location as the Python version: outside AppData.
         home_dir().join(".downtube")
@@ -203,7 +213,7 @@ pub fn ytdlp_name() -> &'static str {
 /// Binary directory resolution:
 /// 1. `DOWNTUBE_BIN_DIR` override (tests, local packaging, custom installs);
 /// 2. embedded release payload extracted to the cache directory;
-/// 3. `/usr/bin` when both `ffmpeg` and `bgutil-pot` exist there;
+/// 3. `/usr/bin` when `ffmpeg` and `bgutil-pot` exist there (Arch package);
 /// 4. development layout: nearest ancestor (of the exe or the cwd) with
 ///    `rust/payload/<ffmpeg>` (helpers populated locally, gitignored);
 /// 5. `/usr/bin` when only `ffmpeg` exists there (bgutil then reports
@@ -554,6 +564,20 @@ mod tests {
         let playlist = cfg.args_playlist().join(" ");
         assert!(playlist.contains("--ignore-errors"));
         assert!(playlist.contains("%(playlist_index)02d - %(title)s.%(ext)s"));
+    }
+
+    #[test]
+    fn args_base_enables_quickjs_runtime_when_present() {
+        let dir = env::temp_dir().join(format!("downtube-qjs-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let qjs_name = if cfg!(windows) { "qjs.exe" } else { "qjs" };
+        fs::write(dir.join(qjs_name), b"").unwrap();
+        let mut cfg = test_config();
+        cfg.ffmpeg_dir = dir.clone();
+        let joined = cfg.args_music().join(" ");
+        assert!(joined.contains("--js-runtimes quickjs:"), "{joined}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

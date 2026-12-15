@@ -18,24 +18,46 @@ as cp1252 bytes, which are invalid UTF-8. Read child output as raw bytes
 the read loop on a decode error. Closing the pipe makes yt-dlp fail with
 `[Errno 22] Invalid argument` and exit code 120 (issue #10).
 
+## Lightweight FFmpeg is tailored to DownTube's flows
+
+Windows embeds only `ffmpeg.exe` from acoustid/ffmpeg-build's `audio-encode`
+variant. It supports MP3 extraction (`libmp3lame`), MP4 stream-copy merging
+(`mov`/`matroska` demuxers, `mp4`/`mov`/`mp3` muxers, audio decoders for
+AAC/Opus/Vorbis/MP3) and omits video decoders, `mov_text`, and `ffprobe`.
+yt-dlp falls back to `ffmpeg -i` when ffprobe is absent and DownTube's music
+and video flows were verified without it. If a future feature needs
+re-encoding, subtitles, or ffprobe-only metadata extraction, revisit the
+FFmpeg build variant and re-test.
+
+## QuickJS replaces Deno explicitly via `--js-runtimes`
+
+yt-dlp only enables QuickJS with `--js-runtimes quickjs:<path>` (Deno is the
+default runtime, not QuickJS). The binary must be named `qjs.exe` / `qjs`
+(or the full path passed explicitly, which the wrapper does). Pinned
+QuickJS-ng releases are ~1.9 MB vs ~101 MB for Deno.
+
 ## Embedded payload needs `DOWNTUBE_PAYLOAD_DIR` at build time
 
 `build.rs` only embeds the Windows helpers and vendored plugin when
 `DOWNTUBE_PAYLOAD_DIR` points to a directory containing `ffmpeg.exe`,
-`ffprobe.exe`, `bgutil-pot.exe`, and `deno.exe`; without it, placeholder
-files are embedded and the binary resolves helpers from the dev layout or
-system. The CI release step must set the variable (absolute path). A
-missing helper fails the build with a clear message instead of producing a
-half-working `.exe`. The plugin files always come from
-`rust/plugins/yt-dlp-plugins/` and are embedded alongside the helpers.
+`qjs.exe`, and `bgutil-pot.exe`, plus `ffmpeg.version`, `qjs.version`, and
+`bgutil-pot.version` (or the matching `DOWNTUBE_*_VERSION` env vars).
+Without it, placeholder files are embedded and the binary resolves helpers
+from the dev layout or system. The build fails fast when a helper or version
+is missing. The plugin files always come from `rust/plugins/yt-dlp-plugins/`
+and are embedded alongside the helpers.
 
-## The extracted payload directory is keyed by the crate version
+## Tool auto-update uses `.versions` inside the payload dir
 
-`payload.rs` extracts the embedded files to `<cache>/payload-<version>`
-using `CARGO_PKG_VERSION` and a `.ready` marker. When cutting a release,
-bump `rust/Cargo.toml` version together with `PKGBUILD` `pkgver` and the
-`CHANGELOG.md` section; otherwise an older payload directory can be reused
-after updating the executable.
+The embedded binary stamps tool tags at build time into `.versions` under
+`<cache>/payload-<version>`; startup checks upstream `releases/latest`
+redirects and overwrites outdated tool files in that directory. A new app
+version extracts a new payload dir (keyed by `CARGO_PKG_VERSION`), so the
+release version bump resets updates to the newly embedded tools. To test the
+updater, compile with older versions (env overrides or workflow_dispatch
+pinned tags) and run with an isolated profile; `DOWNTUBE_SKIP_UPDATE_CHECK=1`
+skips the network check for deterministic smoke tests. Network failures are
+ignored on purpose so offline startup still works.
 
 ## Orphaned bgutil-pot can hold port 4416
 
@@ -44,15 +66,17 @@ The wrapper normally terminates the server through its `BgutilGuard`
 (for example `SIGKILL` or power loss), the server can survive and occupy
 `127.0.0.1:4416`. A later run reuses a responding `/ping` server instead of
 spawning a second copy, but check the port if startup behavior looks odd.
+A stale server also locks `bgutil-pot.exe` on Windows, so a tool update for
+bgutil fails with a warning until the server is gone.
 
 ## Arch builds are not reproducible yet
 
 `PKGBUILD` uses `SKIP` checksums for the bgutil-pot binary and builds with
-Cargo fetching crates from crates.io. The vendored plugin is now copied from
+Cargo fetching crates from crates.io. The vendored plugin is copied from
 `rust/plugins/yt-dlp-plugins/` instead of downloaded from
-`releases/latest`, removing that moving target. Pin the helper version
-checksum and consider vendoring Cargo dependencies for fully reproducible
-Arch builds.
+`releases/latest`. Arch now depends on `quickjs-ng` (`/usr/bin/qjs`), not
+`deno`. Pin the helper checksum and consider vendoring Cargo dependencies
+for fully reproducible Arch builds.
 
 ## Cache locations are deliberate
 

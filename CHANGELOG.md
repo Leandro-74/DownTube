@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Startup auto-update for the tools embedded in the Windows executable (ffmpeg, QuickJS-ng, bgutil-pot): each run checks upstream latest releases before opening the UI, downloads newer assets with a progress bar, and persists versions in `<cache>/payload-<version>/.versions`; network failures are ignored and `DOWNTUBE_SKIP_UPDATE_CHECK=1` disables the check. Release workflow accepts pinned old tool tags via `workflow_dispatch` to test the update path.
+- Embedded tool version metadata stamped at build time from `DOWNTUBE_*_VERSION` env vars or `*.version` files in the payload directory.
+
 ### Changed
 
-- Distribution migrated to the Rust implementation: the Windows release workflow now builds the Rust executable with MSVC and embeds `ffmpeg`, `ffprobe`, `bgutil-pot`, `deno`, and the vendored PO Token plugin as a single self-contained `downtube.exe`; helpers are extracted once to `~/.downtube/payload-<version>` on first run.
+- Windows executable reduced from ~145.5 MB to ~24.4 MB: replaced full gyan.dev ffmpeg + ffprobe and Deno with the acoustid minimal FFmpeg audio-encode build (only `ffmpeg.exe`, no ffprobe) and QuickJS-ng (`qjs.exe`, enabled via `--js-runtimes quickjs:<path>`).
+- Arch `PKGBUILD` now depends on `quickjs-ng` (`/usr/bin/qjs`) instead of `deno`.
+- Distribution migrated to the Rust implementation: the Windows release workflow now builds the Rust executable with MSVC and embeds the lightweight helpers and the vendored PO Token plugin as a single self-contained `downtube.exe`; helpers are extracted once to `~/.downtube/payload-<version>` on first run.
 - Arch `PKGBUILD` now builds the Rust binary with `cargo build --release --locked`, drops the Python runtime dependency, and installs the vendored plugin from the repository.
 - Vendored PO Token plugin moved to `rust/plugins/yt-dlp-plugins/` (still loaded by yt-dlp via `--plugin-dirs`).
 

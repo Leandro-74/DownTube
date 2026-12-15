@@ -22,12 +22,13 @@ O aplicativo é escrito em Rust. Em um terminal ele abre uma TUI compacta com me
 - TUI compacta e centralizada, com spinner/barra de progresso e cancelamento por Ctrl+C.
 - Resolver a exigência de PO Token do YouTube automaticamente, com um servidor local em segundo plano.
 - Manter o `yt-dlp` atualizado automaticamente, uma vez por dia.
+- Verificar ferramentas embutidas mais novas (ffmpeg, QuickJS-ng, bgutil-pot) ao iniciar e atualizá-las com uma barra de progresso quando houver uma release mais recente.
 - Detectar automaticamente as pastas de música e de vídeo do usuário, em inglês ou português brasileiro.
 
 ## Requisitos
 
-- Windows: nenhuma instalação é necessária. O único `downtube.exe` já contém `ffmpeg`, `ffprobe`, `deno`, `bgutil-pot` e o plugin de PO Token; a primeira execução os extrai para a pasta de cache e baixa o `yt-dlp` (precisa de conexão com a internet).
-- Arch Linux: `git` e as ferramentas de build usuais, incluindo o `cargo` do Rust, para rodar o `makepkg`. O pacote instala `ffmpeg`, `deno`, o provedor de PO Token e o plugin vendorizado; o `yt-dlp` é baixado na primeira execução.
+- Windows: nenhuma instalação é necessária. O único `downtube.exe` já contém um `ffmpeg` leve, QuickJS-ng (`qjs`), `bgutil-pot` e o plugin de PO Token; a primeira execução os extrai para a pasta de cache e baixa o `yt-dlp` (precisa de conexão com a internet). Nas execuções seguintes, releases mais novas dessas ferramentas são baixadas automaticamente antes do menu abrir.
+- Arch Linux: `git` e as ferramentas de build usuais, incluindo o `cargo` do Rust, para rodar o `makepkg`. O pacote instala `ffmpeg`, `quickjs-ng`, o provedor de PO Token e o plugin vendorizado; o `yt-dlp` é baixado na primeira execução.
 - Desenvolvimento: toolchain Rust estável. O DownTube não precisa de runtime Python.
 
 ### Nota para o Windows
@@ -64,7 +65,7 @@ O menu tem quatro opções: música, playlist, vídeo e sair. Cole um link para 
 
 ### Primeira execução
 
-1. No Windows, os helpers embutidos (`ffmpeg`, `ffprobe`, `deno`, `bgutil-pot` e o plugin de PO Token) são extraídos uma vez para `~/.downtube/payload-<version>`.
+1. No Windows, os helpers embutidos (`ffmpeg`, QuickJS-ng `qjs`, `bgutil-pot` e o plugin de PO Token) são extraídos uma vez para `~/.downtube/payload-<version>`. A cada execução, releases mais novas dessas ferramentas são baixadas e aplicadas antes do menu abrir.
 2. O DownTube baixa o binário oficial do `yt-dlp` (cerca de 22,5 MB) para a sua pasta de cache.
 3. Ele inicia o servidor local de PO Token em segundo plano. Nenhuma ação é necessária.
 4. A partir daí, o `yt-dlp` verifica atualizações uma vez por dia, automaticamente.
@@ -91,14 +92,14 @@ DownTube/
 │   ├── plugins/             # plugin de PO Token vendorizado do yt-dlp
 │   ├── payload/             # binários auxiliares locais (gitignored)
 │   ├── PILOT.md             # notas de implementação e distribuição
-│   └── src/                 # main, cli, menu, tui, config, payload
+│   └── src/                 # main, cli, menu, tui, config, payload, update
 ├── docs/                    # arquitetura, status e armadilhas
 └── .github/workflows/       # build Rust para release no Windows
 ```
 
 ## Como funciona
 
-O wrapper Rust apenas monta os argumentos do `yt-dlp` e executa o binário. A TUI mantém o painel na tela enquanto threads de trabalho leem a saída do yt-dlp e desenham spinner/barra de progresso; o fallback em caixa herda o terminal. Para vídeos, ele primeiro pede os metadados ao `yt-dlp` (`-J`) para listar as alturas disponíveis. O YouTube exige um PO Token para resoluções acima de 360p; o DownTube inicia o servidor Rust `bgutil-pot` localmente na porta 4416 e passa o plugin Python vendorizado ao `yt-dlp` com `--plugin-dirs`. O `yt-dlp` também usa o `deno` para resolver os desafios JavaScript do YouTube e o `ffmpeg` para muxar ou extrair o áudio. No Windows o executável de release embute os helpers e o plugin comprimidos e os extrai na primeira execução. Veja [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para detalhes.
+O wrapper Rust apenas monta os argumentos do `yt-dlp` e executa o binário. A TUI mantém o painel na tela enquanto threads de trabalho leem a saída do yt-dlp e desenham spinner/barra de progresso; o fallback em caixa herda o terminal. Para vídeos, ele primeiro pede os metadados ao `yt-dlp` (`-J`) para listar as alturas disponíveis. O YouTube exige um PO Token para resoluções acima de 360p; o DownTube inicia o servidor Rust `bgutil-pot` localmente na porta 4416 e passa o plugin Python vendorizado ao `yt-dlp` com `--plugin-dirs`. O `yt-dlp` também usa o QuickJS-ng (`qjs`) para resolver os desafios JavaScript do YouTube e o `ffmpeg` para muxar ou extrair o áudio. No Windows o executável de release embute os helpers leves e o plugin comprimidos, extrai na primeira execução e verifica releases mais novas das ferramentas a cada inicialização. Veja [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para detalhes.
 
 ## Solução de problemas
 

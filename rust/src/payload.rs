@@ -1,8 +1,7 @@
 //! Runtime extraction of the embedded Windows payload. When the binary was
-//! built with `DOWNTUBE_PAYLOAD_DIR`, the helpers (ffmpeg, ffprobe,
-//! bgutil-pot, deno) and the vendored PO Token plugin are stored compressed
-//! in the executable and unpacked once per version under
-//! `<cache>/payload-<version>`.
+//! built with `DOWNTUBE_PAYLOAD_DIR`, the lightweight helpers (ffmpeg, qjs,
+//! bgutil-pot) and the vendored PO Token plugin are stored compressed in the
+//! executable and unpacked once per version under `<cache>/payload-<version>`.
 
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Write};
@@ -16,29 +15,23 @@ struct EmbeddedFile {
 }
 
 const FFMPEG_NAME: &str = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-const FFPROBE_NAME: &str = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+const QJS_NAME: &str = if cfg!(windows) { "qjs.exe" } else { "qjs" };
 const BGUTIL_NAME: &str = if cfg!(windows) { "bgutil-pot.exe" } else { "bgutil-pot" };
-const DENO_NAME: &str = if cfg!(windows) { "deno.exe" } else { "deno" };
 
 const FFMPEG_Z: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/",
     env!("DOWNTUBE_EMBED_FFMPEG")
 ));
-const FFPROBE_Z: &[u8] = include_bytes!(concat!(
+const QJS_Z: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/",
-    env!("DOWNTUBE_EMBED_FFPROBE")
+    env!("DOWNTUBE_EMBED_QJS")
 ));
 const BGUTIL_Z: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/",
     env!("DOWNTUBE_EMBED_BGUTIL")
-));
-const DENO_Z: &[u8] = include_bytes!(concat!(
-    env!("OUT_DIR"),
-    "/",
-    env!("DOWNTUBE_EMBED_DENO")
 ));
 const PLUGIN_PYPROJECT_Z: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
@@ -67,16 +60,12 @@ const FILES: &[EmbeddedFile] = &[
         data: FFMPEG_Z,
     },
     EmbeddedFile {
-        rel_path: FFPROBE_NAME,
-        data: FFPROBE_Z,
+        rel_path: QJS_NAME,
+        data: QJS_Z,
     },
     EmbeddedFile {
         rel_path: BGUTIL_NAME,
         data: BGUTIL_Z,
-    },
-    EmbeddedFile {
-        rel_path: DENO_NAME,
-        data: DENO_Z,
     },
     EmbeddedFile {
         rel_path: "yt-dlp-plugins/bgutil-ytdlp-pot-provider/pyproject.toml",
@@ -96,23 +85,44 @@ const FILES: &[EmbeddedFile] = &[
     },
 ];
 
-fn embedded_enabled() -> bool {
+pub fn is_embedded() -> bool {
     env!("DOWNTUBE_PAYLOAD_EMBEDDED") == "1"
+}
+
+/// Versions stamped at build time for the embedded tools.
+pub fn embedded_versions() -> serde_json::Value {
+    serde_json::json!({
+        "ffmpeg": env!("DOWNTUBE_EMBEDDED_FFMPEG_VERSION"),
+        "qjs": env!("DOWNTUBE_EMBEDDED_QJS_VERSION"),
+        "bgutil": env!("DOWNTUBE_EMBEDDED_BGUTIL_VERSION"),
+    })
 }
 
 /// Extracts the embedded payload into `<cache>/payload-<version>` when this
 /// binary carries one. Returns the directory to use as binary/plugin root,
 /// or `None` for development builds without an embedded payload.
 pub fn extract_if_needed(cache_dir: &Path) -> Option<PathBuf> {
-    if !embedded_enabled() {
+    if !is_embedded() {
         return None;
     }
     let target = cache_dir.join(format!("payload-{}", env!("CARGO_PKG_VERSION")));
-    if target.join(".ready").is_file() {
+    let marker = target.join(".ready");
+    let versions_file = target.join(".versions");
+    if marker.is_file() {
+        if !versions_file.is_file() {
+            let versions = serde_json::to_string(&embedded_versions()).ok()?;
+            let _ = fs::write(&versions_file, versions);
+        }
         return Some(target);
     }
     match extract_all(&target, FILES) {
         Ok(()) => {
+            let versions = serde_json::to_string(&embedded_versions())
+                .map_err(|e| e.to_string())
+                .and_then(|s| fs::write(&versions_file, s).map_err(|e| e.to_string()));
+            if let Err(e) = versions {
+                eprintln!("[aviso] Falha ao gravar versões do payload: {e}");
+            }
             cleanup_old_payloads(cache_dir, &target);
             Some(target)
         }

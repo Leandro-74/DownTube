@@ -1,38 +1,89 @@
 # Rust implementation and distribution
 
 Status: the Rust wrapper and TUI are the only DownTube implementation on
-`main` (the pilot issue #2 and TUI issue #5 are complete; the Python wrapper
-and PyInstaller build were removed in the Rust distribution migration,
-issue #4). Windows builds are verified; Arch Linux verification of the
-updated `PKGBUILD` is the remaining item recorded in `docs/STATUS.md`.
+`main` (issues #2 and #5 complete; Python wrapper removed in issue #4). The
+current `beta` carries the issue #11 revision: lightweight helpers to shrink
+the Windows executable and a startup auto-update for those tools. Windows is
+verified; Arch Linux verification of the updated `PKGBUILD` is still pending
+in `docs/STATUS.md`.
 
 ## Layout
 
 A single Rust crate in `rust/`:
 
-- `src/main.rs` — entry point and TUI/box selection.
+- `src/main.rs` — entry point, startup payload/update preparation, TUI/box
+  selection.
 - `src/cli.rs` — `App` backend, lazy runtime init, downloads, height
   listing, piped yt-dlp streaming, box-menu loop.
 - `src/menu.rs` — numbered Unicode-box fallback presentation.
 - `src/tui.rs` — ratatui + crossterm compact centered panel and worker
   thread state machine.
 - `src/config.rs` — binary/plugin resolution, yt-dlp download/update,
-  bgutil-pot lifecycle, destination folders, argument builders.
-- `src/payload.rs` — extraction of the embedded Windows payload.
-- `build.rs` — optional build-time compression/embedding of helpers and the
-  vendored plugin.
+  bgutil-pot lifecycle, destination folders, argument builders (including
+  `--js-runtimes quickjs:<path>`).
+- `src/payload.rs` — extraction of the embedded Windows payload and
+  `.versions` metadata.
+- `src/update.rs` — startup check/update of embedded ffmpeg, qjs, and
+  bgutil-pot from upstream latest releases, with progress bar.
+- `build.rs` — optional build-time compression/embedding of helpers, plugin,
+  and tool version tags.
 - `plugins/yt-dlp-plugins/` — vendored Python PO Token plugin executed by
   yt-dlp via `--plugin-dirs` (not application code).
 
-`yt-dlp`, `ffmpeg`, `ffprobe`, `deno`, and `bgutil-pot` stay external
-processes. See `docs/ARCHITECTURE.md` for the complete module/runtime map.
+## Lightweight tools
+
+The old payload (145.5 MB executable) embedded full gyan.dev `ffmpeg.exe` +
+`ffprobe.exe` (110 MB each raw), Deno (101 MB), and bgutil-pot (45.8 MB).
+The issue #11 revision replaces them with:
+
+- **FFmpeg**: acoustid/ffmpeg-build `audio-encode` variant, only
+  `ffmpeg.exe` (~4.87 MB raw / ~2.2 MB compressed). It includes MP3 encoding
+  via `libmp3lame`, `mov`/`matroska`/`mp3`/`ogg` demuxers, `mp4`/`mov`/`mp3`
+  muxers, and AAC/Opus/Vorbis/MP3 audio decoders. `ffprobe` is dropped;
+  DownTube's music extraction and stream-copy MP4 merge were verified with
+  yt-dlp without it (yt-dlp falls back to `ffmpeg -i`).
+- **QuickJS-ng** (`qjs.exe`, ~1.87 MB raw) instead of Deno, enabled via
+  `--js-runtimes quickjs:<path>`; yt-dlp EJS solves YouTube challenges with
+  quickjs-ng.
+- **bgutil-pot** (~45.8 MB raw / ~18 MB compressed) remains as the PO Token
+  provider; its size now dominates the executable.
+
+Measured embedded executable: **24,410,624 bytes (~23.3 MiB)** vs
+145,512,960 bytes in issue #4 (about 83% smaller).
+
+## Startup tool auto-update
+
+Embedded builds stamp the tool release tags at build time from
+`DOWNTUBE_FFMPEG_VERSION` / `DOWNTUBE_QJS_VERSION` /
+`DOWNTUBE_BGUTIL_VERSION` or from `ffmpeg.version` / `qjs.version` /
+`bgutil-pot.version` in the payload directory. On every startup, before the
+UI opens, `update.rs`:
+
+1. follows the GitHub `/releases/latest` redirects for
+   `acoustid/ffmpeg-build`, `quickjs-ng/quickjs`, and
+   `jim60105/bgutil-ytdlp-pot-provider-rs` in parallel (4 s timeout each,
+   no API rate limit);
+2. compares the latest tags against `<cache>/payload-<version>/.versions`;
+3. for each newer tool prints an update notice, downloads the upstream asset
+   while drawing a progress bar (`[###---] 45% (x/y MB)` on a TTY), extracts
+   `ffmpeg.exe` from the acoustid tar.gz when needed, replaces the file in
+   the active payload directory, and saves `.versions`.
+
+Network failures/timeouts are ignored so offline startup still works.
+`DOWNTUBE_SKIP_UPDATE_CHECK=1` disables the check (smoke tests/offline). The
+existing daily yt-dlp `-U` behavior is unchanged.
+
+Testing the update path: build with older versions via env overrides or
+`workflow_dispatch` inputs (`ffmpeg_version`, `quickjs_version`,
+`bgutil_version`) and run with an isolated `USERPROFILE`; verified locally
+with embedded versions ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil `v0.8.0`,
+which updated to `v8.1.2-1`, `v0.18.0`, `v0.8.1` before opening the menu.
 
 ## Build
 
 Development machine: Windows with VS 2022 Build Tools and MSVC as the
-rustup default; run cargo from an x64 Native Tools prompt or after
-`vcvars64.bat`. The GNU toolchain also works when a MinGW `gcc` is on PATH
-(needed by `cc`-based dependencies such as `ring`).
+rustup default (run cargo from an x64 Native Tools prompt or after
+`vcvars64.bat`). The GNU toolchain also works when a MinGW `gcc` is on PATH.
 
 ```powershell
 cargo test --manifest-path rust\Cargo.toml
@@ -40,8 +91,9 @@ cargo clippy --manifest-path rust\Cargo.toml --all-targets -- -D warnings
 cargo build --release --manifest-path rust\Cargo.toml
 ```
 
-Local helpers live in `rust/payload/` (gitignored) or are pointed to by
-`DOWNTUBE_BIN_DIR`; the plugin resolves from `rust/plugins/`.
+Local helpers live in `rust/payload/` (`ffmpeg.exe`, `qjs.exe`,
+`bgutil-pot.exe`, plus `.version` files for embedded builds) or are pointed
+to by `DOWNTUBE_BIN_DIR`; the plugin resolves from `rust/plugins/`.
 
 Windows release build mirroring CI (single self-contained executable):
 
@@ -50,25 +102,25 @@ $env:DOWNTUBE_PAYLOAD_DIR = (Resolve-Path rust\payload).Path
 cargo build --release --locked --manifest-path rust\Cargo.toml
 ```
 
-`build.rs` zlib-compresses `ffmpeg.exe`, `ffprobe.exe`, `bgutil-pot.exe`,
-`deno.exe` (from `DOWNTUBE_PAYLOAD_DIR`) and the vendored plugin files into
-`OUT_DIR`; the resulting `rust\target\release\downtube.exe` embeds them.
-On first run `payload.rs` extracts everything to
-`<cache>/payload-<version>` (`~/.downtube/payload-1.2.0` on Windows) and
-writes a `.ready` marker; later runs reuse it. Without
-`DOWNTUBE_PAYLOAD_DIR` no helpers are embedded and development builds resolve
-them from the dev layout/system as before.
+`build.rs` zlib-compresses the helpers and plugin files into `OUT_DIR` and
+embeds them with the tool version tags. On first run `payload.rs` extracts
+everything to `<cache>/payload-<version>` (`~/.downtube/payload-1.2.0` on
+Windows) with `.ready` and `.versions`. Without `DOWNTUBE_PAYLOAD_DIR` no
+helpers are embedded and development builds resolve them from the dev
+layout/system.
 
 On Arch Linux `PKGBUILD` runs `cargo build --release --locked`, installs
 `/usr/bin/downtube`, copies the vendored plugin to
-`/usr/share/downtube/yt-dlp-plugins/`, and relies on system `ffmpeg`,
-`deno`, and `bgutil-pot`.
+`/usr/share/downtube/yt-dlp-plugins/`, and depends on system `ffmpeg`,
+`quickjs-ng` (`/usr/bin/qjs`), and `bgutil-pot`.
 
 GitHub Actions `.github/workflows/build-windows.yml` runs on `v*` tags or
-manual dispatch: downloads the helpers into `rust/payload/`, runs
-`cargo test --locked`, builds the release executable with MSVC and the
-embedded payload, uploads `downtube.exe` as an artifact, and on tags attaches
-it to the GitHub Release using the matching `CHANGELOG.md` section as body.
+manual dispatch: resolves/downloads the lightweight tools (latest by default,
+or pinned input tags for older-version tests), verifies GitHub asset
+digests, writes `*.version` files, runs `cargo test --locked`, builds the
+MSVC release executable with the embedded payload, uploads `downtube.exe` as
+an artifact, and on tags attaches it to the GitHub Release using the matching
+`CHANGELOG.md` section as body.
 
 ## TUI
 
@@ -99,29 +151,34 @@ the old Python app did (cosmetic).
 
 ## Measured results
 
-- `cargo test`: 31 passed on Windows MSVC, including TUI state/`TestBackend`
-  render regressions, cp1252/lossy streaming regression (issue #10), argument
-  builders, localized folder resolution, and payload decompression.
+- `cargo test --locked`: 36 passed on Windows MSVC, including TUI
+  state/`TestBackend` render regressions, cp1252/lossy streaming regression,
+  payload extraction, QuickJS argument wiring, and updater version/asset URL
+  logic.
 - `cargo clippy --all-targets -- -D warnings`: clean.
-- Windows embedded release executable: 145,512,960 bytes (single file),
-  compared with the previous PyInstaller asset at 150,954,545 bytes. An
-  isolated-profile smoke (`--box`, stdin `0`) exited 0 and extracted
-  `payload-1.2.0` with all helpers and plugin files.
-- Earlier pilot parity battery (Windows, preserved in history): identical
-  yt-dlp arguments/downloads vs. the former Python wrapper, 1080p with PO
-  Token, no orphaned bgutil server on exit.
+- Windows embedded release executable: 24,410,624 bytes (single file);
+  isolated-profile `--box` smoke exited 0 and extracted `payload-1.2.0`
+  (ffmpeg 4.87 MB, qjs 1.87 MB, bgutil-pot 45.8 MB, plugin, `.versions`).
+- Forced-old-version build (ffmpeg `v8.1.2-0`, qjs `v0.17.0`, bgutil
+  `v0.8.0`) auto-updated all three to latest tags on first run and opened
+  the menu; `.versions` recorded the new tags.
+- Box-mode end-to-end with the lightweight extracted payload: music MP3
+  (15,232,464 bytes) and 144p MP4 merge (35,465,064 bytes) succeeded for
+  `Big Buck Bunny` with QuickJS EJS and no ffprobe.
 
-## Issue #4 checklist
+## Issue #11 checklist
 
-- [x] Windows payload strategy decided and implemented: single
-  self-contained executable with helpers and vendored plugin embedded
-  (extracted on first run to the cache directory).
-- [x] Windows release build wired for Rust with MSVC in GitHub Actions;
-  `workflow_dispatch` run 49437243813 on `main` passed tests, embedded
-  release build, and artifact upload (tag publishing still depends on the
-  matching CHANGELOG section).
-- [x] `PKGBUILD` switched to `cargo build --release --locked`, Python
-  runtime dependency removed, vendored plugin installed from the repo.
-- [x] Python implementation, launcher, and PyInstaller workflow removed.
-- [ ] Arch Linux verification (build, menu, music/video downloads, PO Token
-  1080p) recorded in `docs/STATUS.md` — pending a Linux machine or CI job.
+- [x] Replace Deno with QuickJS-ng (`qjs.exe`, enabled via
+  `--js-runtimes quickjs:<path>`).
+- [x] Replace full FFmpeg/ffprobe with the acoustid minimal audio-encode
+  FFmpeg build (only `ffmpeg.exe`); verify music MP3 extraction and video
+  MP4 merge on Windows without ffprobe.
+- [x] Add startup auto-update for embedded ffmpeg/qjs/bgutil-pot with update
+  notices and progress bar; persist versions in `.versions`.
+- [x] Add build-time version stamping and workflow_dispatch inputs to test
+  older embedded versions; verify forced-old-version update locally.
+- [x] Update workflow, PKGBUILD (quickjs-ng), docs, and CHANGELOG.
+- [ ] Run updated GitHub Actions workflow on `beta` and record result/artifact
+  size.
+- [ ] Arch Linux verification (build, menu, music/video downloads, QuickJS,
+  PO Token 1080p) recorded in `docs/STATUS.md`.
