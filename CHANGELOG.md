@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Standard project structure: project `AGENTS.md`, `docs/` (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`, `PITFALLS.md`), an English `README.md` with a Brazilian Portuguese counterpart, `.gitattributes`, and `.env.example`.
 - Rust wrapper pilot in `rust/`, merged after passing the Windows parity battery (identical yt-dlp arguments, downloads, and PO Token behavior) and a manual maintainer test. Python remains the shipping release path until the distribution switch.
+- TUI in the Rust wrapper (issues #5–#9, merged from `beta` to `main` on 2026-12-14): compact centered panel in brand red (`#bf0000`) instead of a full-screen fill, with downloads shown as an in-TUI progress bar/spinner instead of the raw yt-dlp log, plus link entry with AltGr support, cancel handling, and the numbered-box menu as fallback when the TUI cannot initialize.
+
+### Fixed
+
+- TUI streaming downloads on Windows failing with `[Errno 22] Invalid argument` and yt-dlp exit code 120 when video titles contain non-ASCII characters (issue #10).
 
 ## [1.1.1] - 2026-10-28
 

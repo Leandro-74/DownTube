@@ -32,6 +32,14 @@ survive and occupy `127.0.0.1:4416`. A later run then talks to the stale
 server or fails to bind. Check for a responding `/ping` before spawning, and
 never spawn a second copy blindly.
 
+## Piped yt-dlp output on Windows is cp1252
+
+When the wrapper pipes yt-dlp stdout on Windows, non-ASCII titles arrive
+as cp1252 bytes, which are invalid UTF-8. Read child output as raw bytes
+(`read_until(b'\n')`) and decode lossily (`from_utf8_lossy`); never break
+the read loop on a decode error. Closing the pipe makes yt-dlp fail with
+`[Errno 22] Invalid argument` and exit code 120 (issue #10).
+
 ## `--plugin-dirs` takes the parent directory
 
 yt-dlp iterates the children of each `--plugin-dirs` path, so the wrapper
