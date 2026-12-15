@@ -1,9 +1,10 @@
-# Rust wrapper pilot (beta branch)
+# Rust wrapper pilot and TUI
 
 Status: **pilot complete and merged to `main`** on 2026-12-11 (issue #2),
 after the Windows parity battery below and a manual test by the maintainer.
-Switching the release distribution to this wrapper is tracked separately as
-issue #4; the TUI prototype is issue #5.
+The TUI prototype (issue #5) was developed on `beta` and **merged to `main`**
+on 2026-12-14. Switching the release distribution to this wrapper is tracked
+separately as issue #4.
 
 ## Scope
 
@@ -82,7 +83,7 @@ Measured on this machine; Arch Linux remains unverified.
 | PO Token evidence (`--simulate --verbose`, equivalent args) | `bgutil:http-0.8.1 (external)` available and preferred; selected `137+258` (mp4+m4a) |
 | bgutil orphan check | Port 4416 free after every run (heights, music, video, simulate) |
 
-## TUI prototype (issue #5, initial structure on `beta`)
+## TUI (issue #5, merged to `main`)
 
 The TUI (`rust/src/tui.rs`, ratatui + crossterm; initially full-screen,
 a compact centered panel since issue #6) sits on top of the same backend
@@ -102,11 +103,11 @@ a compact centered panel since issue #6) sits on top of the same backend
 - Fallback: without a TTY on stdin/stdout, with `--box`, with
   `DOWNTUBE_UI=box`, or if TUI initialization fails, the numbered-box menu
   runs instead.
-- The state machine is unit-tested without a terminal (28 tests
+- The state machine is unit-tested without a terminal (30 tests
   suite-wide passing, including TUI transitions and `TestBackend`
   render regressions); interactive behavior was spot-checked by the
-  maintainer from Arch Linux screenshots (issues #6–#8) and awaits a
-  Windows manual retest before the merge (see issue #5).
+  maintainer from Arch Linux screenshots (issues #6–#8) and passed the
+  interactive Windows manual retest on 2026-12-14 before the merge.
 
 Known gaps: no mouse support; a height fetch already in flight still
 finishes its metadata call before a cancel takes effect (the result
@@ -171,7 +172,8 @@ receiver is gone; regression tests cover decoding past the bad line
 download itself now completes (100%); with the helpers populated in
 `src/downtube` (gitignored, as CI does), mp3 conversion was verified
 end-to-end (exit 0; ffprobe: mp3, 288.0 s) via the harness and box mode.
-The interactive TUI retest on Windows is still pending.
+The interactive TUI retest on Windows passed on 2026-12-14 after rebuilding
+`rust/target/release/downtube-rs.exe`, closing issue #10.
 
 ## Go / no-go criteria (issue #2)
 

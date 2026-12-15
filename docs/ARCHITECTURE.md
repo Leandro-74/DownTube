@@ -21,10 +21,11 @@ so the wrapper never needs a new release to track extractor changes.
 | Development | `python3 main.py` inside `src/downtube/` | Flat modules; the working directory must be the script folder |
 | Arch Linux | `/usr/bin/downtube` launcher → `python3 /usr/lib/downtube/main.py` | Installed by `PKGBUILD`; arguments are forwarded but currently unused |
 | Windows | PyInstaller `downtube.exe` built by `.github/workflows/build-windows.yml` | `--onefile`, bundles `ffmpeg`, `ffprobe`, `deno`, and `bgutil-pot` |
-| Rust pilot (development) | `cargo build --release` in `rust/` → `downtube-rs` | Mirrors the Python behavior; not yet a release path (issue #4) |
+| Rust wrapper (development) | `cargo build --release` in `rust/` → `downtube-rs` | Mirrors the Python behavior with a TUI by default; `--box` forces the numbered-box fallback. Not yet a release path (issue #4) |
 
-There are no CLI arguments or subcommands. Interaction is a numeric menu
-rendered in a Unicode box.
+The Python app has no CLI arguments or subcommands; interaction is a
+numeric menu rendered in a Unicode box. The Rust wrapper defaults to the
+TUI and accepts `--box` (or `DOWNTUBE_UI=box`) for the box menu.
 
 ## Module map
 
@@ -106,15 +107,19 @@ the plugin. The plugin prefers the HTTP server and falls back to invoking
 
 `rust/` contains a Rust reimplementation of the wrapper only; yt-dlp and
 the helpers stay external, exactly as in Python. The module split mirrors
-Python (`config.rs`, `menu.rs`, `cli.rs`, `main.rs`) and produces the same
-cache locations, destination folders, menu texts, and yt-dlp argument sets.
+Python (`config.rs`, `menu.rs`, `cli.rs`, `main.rs`) plus the TUI
+(`tui.rs`, ratatui + crossterm) and produces the same cache locations,
+destination folders, menu texts, and yt-dlp argument sets. The TUI runs
+downloads and height fetching on worker threads, parses piped yt-dlp
+output into an in-TUI spinner/progress bar, and falls back to the
+numbered-box menu when there is no TTY or TUI initialization fails.
 Intentional deviations from Python: lazy initialization instead of
 import-time side effects, bgutil readiness polling on `/ping` instead of a
 fixed sleep, the update stamp touched only after a successful `-U`, ANSI
 screen clearing instead of a shell process per redraw, and a `Drop` guard
 for server shutdown. Measured results and remaining gaps (no console
-resize, no menu centering padding) are recorded in `rust/PILOT.md`. Release
-distribution still uses Python until issue #4.
+resize, no menu centering padding, no mouse support) are recorded in
+`rust/PILOT.md`. Release distribution still uses Python until issue #4.
 
 ## Cross-cutting concerns
 
