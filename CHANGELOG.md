@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
 ### Added
 
 - Startup auto-update for the tools embedded in the Windows executable (ffmpeg, QuickJS-ng, bgutil-pot): each run checks upstream latest releases before opening the UI, downloads newer assets with a progress bar, and persists versions in `<cache>/payload-<version>/.versions`; network failures are ignored and `DOWNTUBE_SKIP_UPDATE_CHECK=1` disables the check. Release workflow accepts pinned old tool tags via `workflow_dispatch` to test the update path.
