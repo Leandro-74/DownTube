@@ -94,6 +94,15 @@ spawning a second copy, but check the port if startup behavior looks odd.
 A stale server also locks `bgutil-pot.exe` on Windows, so a tool update for
 bgutil fails with a warning until the server is gone.
 
+## makepkg LTO breaks the Rust link
+
+Arch's default `/etc/makepkg.conf` enables the `lto` option, which adds
+`-flto=auto` to `CFLAGS`. The `ring` crate (TLS for `ureq`) compiles C with
+those flags, producing GCC LTO bytecode that the Rust link step cannot
+resolve (`undefined symbol: ring_core_..._*`). Plain `cargo build` works,
+so the failure only shows under `makepkg`. Keep `options=('!lto')` in the
+`PKGBUILD` (issue #14).
+
 ## Arch builds are not reproducible yet
 
 `PKGBUILD` uses `SKIP` checksums for the bgutil-pot binary and builds with

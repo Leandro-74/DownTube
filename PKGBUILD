@@ -9,6 +9,9 @@ license=('MIT')
 depends=('ffmpeg' 'quickjs-ng')
 optdepends=('yt-dlp-ejs: evita a necessidade de baixar o solucionador de desafios JS em tempo de execucao')
 makedepends=('git' 'cargo')
+# makepkg's default LTO turns ring's C objects into GCC LTO bytecode that the
+# Rust link step cannot resolve.
+options=('!lto')
 source=(
   "$pkgname-$pkgver.tar.gz::https://github.com/Leandro-74/DownTube/archive/refs/tags/v$pkgver.tar.gz"
   "bgutil-pot-linux-x86_64::https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-linux-x86_64"
